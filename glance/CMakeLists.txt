@@ -158,7 +158,12 @@ endif()
 # Web dashboard (glance/web/**): embedded into the binary as byte arrays by
 # cmake/embed_web.cmake so glance-server serves it with no files on disk.
 # Regenerated whenever a web file changes (CONFIGURE_DEPENDS picks up new ones).
-set(GLANCE_VERSION "0.2.0")
+# Version (SemVer). The release workflow overrides this from the git tag
+# (-DGLANCE_VERSION=<tag>); the default is the in-development version between
+# releases. Baked into every binary via the GLANCE_VERSION compile definition.
+if(NOT DEFINED GLANCE_VERSION)
+  set(GLANCE_VERSION "0.3.0")
+endif()
 file(GLOB_RECURSE GLANCE_WEB_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web/*")
 set(GLANCE_WEB_CPP "${CMAKE_CURRENT_BINARY_DIR}/generated/web_assets.cpp")
 add_custom_command(
