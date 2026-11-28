@@ -16,6 +16,7 @@ struct Seat {
   std::vector<std::string> cards;  // hole cards, e.g. {"Ah"}
   double stack = -1.0;  // -1 when unread
   std::optional<double> bet;
+  std::optional<std::string> name;  // read from a "p<n>_name" OCR region, if mapped
   bool in_hand = false;
 };
 

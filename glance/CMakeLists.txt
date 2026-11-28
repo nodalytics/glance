@@ -175,6 +175,7 @@ add_library(glance_core
   core/src/template_match.cpp
   core/src/card_vision.cpp
   core/src/ocr.cpp
+  core/src/ocr_table_parser.cpp
   core/src/scraper.cpp
   core/src/server.cpp
   core/src/state_validation.cpp
@@ -357,6 +358,17 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(glance-slumbottest PRIVATE -Wall -Wextra)
 endif()
 add_test(NAME slumbottest COMMAND glance-slumbottest)
+
+# OCR table-parser unit tests (tools/ocrtableparsertest.cpp): the ported
+# OCR-words -> table-state logic (amount/name normalization, geometric
+# per-seat/field assignment, header blinds, edge cases) over synthetic
+# OcrWord inputs. Pure logic — needs no tesseract, so it runs everywhere.
+add_executable(glance-ocrtableparsertest tools/ocrtableparsertest.cpp)
+target_link_libraries(glance-ocrtableparsertest PRIVATE glance_core)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(glance-ocrtableparsertest PRIVATE -Wall -Wextra)
+endif()
+add_test(NAME ocrtableparsertest COMMAND glance-ocrtableparsertest)
 
 # Card-vision accuracy gates on the research prototype's labelled datasets
 # (research/test_assets/validation, committed next to glance/). Templates live
