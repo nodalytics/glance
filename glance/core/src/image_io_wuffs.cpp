@@ -20,6 +20,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <new>
 
 #include <opencv2/core.hpp>
 
@@ -69,28 +70,38 @@ class PixfmtCallbacks : public wuffs_aux::DecodeImageCallbacks {
 cv::Mat decode_png_wuffs(const unsigned char* data, std::size_t size, bool color) {
   if (data == nullptr || size == 0) return {};
 
-  PixfmtCallbacks callbacks(color);
-  wuffs_aux::sync_io::MemoryInput input(data, size);
-  wuffs_aux::DecodeImageResult res = wuffs_aux::DecodeImage(
-      callbacks, input, wuffs_aux::DecodeImageArgQuirks::DefaultValue(),
-      wuffs_aux::DecodeImageArgFlags::DefaultValue(),
-      wuffs_aux::DecodeImageArgPixelBlend::DefaultValue(),
-      wuffs_aux::DecodeImageArgBackgroundColor::DefaultValue(),
-      wuffs_aux::DecodeImageArgMaxInclDimension(kMaxDim));
-  if (!res.error_message.empty()) return {};
+  // Wuffs' decode is itself bounds-checked, but the OpenCV wrap + clone() below
+  // can still throw (bad_alloc on the clone, cv::Exception on a bad geometry).
+  // This runs on the untrusted /capture path, so catch and degrade to an empty
+  // Mat — exactly as decode_stb() does — rather than let it crash the thread.
+  try {
+    PixfmtCallbacks callbacks(color);
+    wuffs_aux::sync_io::MemoryInput input(data, size);
+    wuffs_aux::DecodeImageResult res = wuffs_aux::DecodeImage(
+        callbacks, input, wuffs_aux::DecodeImageArgQuirks::DefaultValue(),
+        wuffs_aux::DecodeImageArgFlags::DefaultValue(),
+        wuffs_aux::DecodeImageArgPixelBlend::DefaultValue(),
+        wuffs_aux::DecodeImageArgBackgroundColor::DefaultValue(),
+        wuffs_aux::DecodeImageArgMaxInclDimension(kMaxDim));
+    if (!res.error_message.empty()) return {};
 
-  const uint32_t w = res.pixbuf.pixcfg.width();
-  const uint32_t h = res.pixbuf.pixcfg.height();
-  if (w == 0 || h == 0 || w > kMaxDim || h > kMaxDim) return {};
+    const uint32_t w = res.pixbuf.pixcfg.width();
+    const uint32_t h = res.pixbuf.pixcfg.height();
+    if (w == 0 || h == 0 || w > kMaxDim || h > kMaxDim) return {};
 
-  wuffs_base__table_u8 tab = res.pixbuf.plane(0);
-  if (tab.ptr == nullptr) return {};
+    wuffs_base__table_u8 tab = res.pixbuf.plane(0);
+    if (tab.ptr == nullptr) return {};
 
-  const int type = color ? CV_8UC3 : CV_8UC1;
-  // `view` wraps Wuffs' buffer (honouring its row stride); clone() copies into a
-  // Mat that owns its pixels and outlives `res` freeing that buffer.
-  const cv::Mat view(static_cast<int>(h), static_cast<int>(w), type, tab.ptr, tab.stride);
-  return view.clone();
+    const int type = color ? CV_8UC3 : CV_8UC1;
+    // `view` wraps Wuffs' buffer (honouring its row stride); clone() copies into
+    // a Mat that owns its pixels and outlives `res` freeing that buffer.
+    const cv::Mat view(static_cast<int>(h), static_cast<int>(w), type, tab.ptr, tab.stride);
+    return view.clone();
+  } catch (const std::bad_alloc&) {
+    return {};
+  } catch (const cv::Exception&) {
+    return {};
+  }
 }
 
 }  // namespace glance::detail
