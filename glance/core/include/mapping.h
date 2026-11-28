@@ -46,7 +46,9 @@ struct Rect {
 //
 // "stacks" maps number fields to their screen areas. Keys: "pot", "call",
 // "raise" and per-seat stacks/bets "p<n>" / "p<n>_bet" (p1 is the bot's own
-// seat). Values are read with OCR.
+// seat). Values are read with OCR. An optional per-seat "p<n>_name" area is
+// read as text (the seat's player name) through the OCR table parser
+// (core/ocr_table_parser.h), not as a number.
 //
 // Optionally: "max_players" (default 6), and "dealer": {"template": path,
 // "areas": {"p1": [..], ...}} to locate the button.

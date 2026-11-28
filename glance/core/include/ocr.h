@@ -20,10 +20,17 @@ std::optional<double> parse_ocr_number_text(const std::string& text);
 // parseable number.
 std::optional<double> ocr_number(const cv::Mat& region);
 
-// One word tesseract recognized, with its confidence in [0,1].
+// One word tesseract recognized: its text, confidence in [0,1], and bounding
+// box (x,y = top-left, in pixels of the image passed to ocr_words). The box
+// lets a parser place the word geometrically (see ocr_table_parser.h); it is
+// zero when not populated.
 struct OcrWord {
   std::string text;
   double confidence = 0.0;
+  int x = 0;
+  int y = 0;
+  int width = 0;
+  int height = 0;
 };
 
 // Run tesseract on an (already prepared) image with the given page

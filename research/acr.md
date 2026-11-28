@@ -133,6 +133,8 @@ All indices are 1-based. `n`/`m` are parsed as integers and must be >= 1.
 - `pot`, `call`, `raise` — table-level numbers.
 - `p<n>` — seat `n`'s stack.
 - `p<n>_bet` — seat `n`'s current bet.
+- `p<n>_name` — seat `n`'s player name (optional; read as text, not a number,
+  via the OCR table parser; emitted as the seat's `name`).
 
 ### Action targets (`actions`)
 

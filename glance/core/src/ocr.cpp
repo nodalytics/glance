@@ -6,6 +6,7 @@
 #include <random>
 #include <string>
 #include <system_error>
+#include <utility>
 
 #include <opencv2/imgproc.hpp>
 
@@ -320,7 +321,16 @@ std::vector<OcrWord> ocr_words(const cv::Mat& image, int psm, const std::string&
     if (text.empty()) continue;
     const double conf = std::strtod(cols[10].c_str(), nullptr);
     if (conf < 0) continue;
-    out.push_back({text, conf / 100.0});
+    // TSV geometry columns: left top width height (6..9). strtol stops at the
+    // first non-digit, yielding 0 for a malformed cell rather than throwing.
+    OcrWord w;
+    w.text = text;
+    w.confidence = conf / 100.0;
+    w.x = static_cast<int>(std::strtol(cols[6].c_str(), nullptr, 10));
+    w.y = static_cast<int>(std::strtol(cols[7].c_str(), nullptr, 10));
+    w.width = static_cast<int>(std::strtol(cols[8].c_str(), nullptr, 10));
+    w.height = static_cast<int>(std::strtol(cols[9].c_str(), nullptr, 10));
+    out.push_back(std::move(w));
   }
   return out;
 }

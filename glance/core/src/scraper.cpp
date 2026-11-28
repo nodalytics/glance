@@ -4,12 +4,13 @@
 #include <cctype>
 #include <filesystem>
 #include <regex>
-#include <unordered_map>
+#include <utility>
 
 #include <opencv2/core.hpp>
 
 #include "mapping.h"
 #include "ocr.h"
+#include "ocr_table_parser.h"
 #include "state_validation.h"
 #include "template_match.h"
 
@@ -88,6 +89,7 @@ nlohmann::json to_json(const TableState& state) {
     if (!s.cards.empty()) sj["cards"] = s.cards;
     if (s.stack >= 0.0) sj["stack"] = s.stack;
     if (s.bet) sj["bet"] = *s.bet;
+    if (s.name && !s.name->empty()) sj["name"] = *s.name;
     if (s.in_hand) sj["in_hand"] = true;
     seats.push_back(sj);
   }
@@ -282,36 +284,52 @@ std::optional<TableState> TableScraper::scrape(const cv::Mat& screenshot) {
   std::string stage = game_stage_from_board_count(stage_n);
   if (!stage.empty()) state.game_stage = stage;
 
-  std::unordered_map<std::string, cv::Rect> fields;
-  for (const auto& s : stacks_) fields[s.key] = cv::Rect(s.x1, s.y1, s.x2 - s.x1, s.y2 - s.y1);
-
-  for (const auto& [key, rect] : fields) {
-    if (rect.width <= 0 || rect.height <= 0) continue;
-    cv::Mat region = window(rect);
-    auto value = ocr_number(region);
-    if (!value) continue;
-    if (key == "pot") {
-      state.total_pot = *value;
-    } else if (key == "call") {
-      state.call_value = *value;
-    } else if (key == "raise") {
-      state.raise_value = *value;
-    } else {
-      int idx = seat_index_from_label(key);
-      if (idx >= 0 && idx < max_players_) {
-        state.seats[idx].stack = *value;
-        state.seats[idx].in_hand = true;
+  // Numbers (pot/call/raise, per-seat stacks/bets) and optional seat names:
+  // OCR each mapped region with its field-appropriate preprocessing and
+  // whitelist, then route every recognized word through the shared geometric
+  // parser (ocr_table_parser.h) which assigns it to its field and normalizes
+  // the amount. The words are read per region (reliable preprocessing) but
+  // carry window-space boxes, so the parser's center-in-region assignment
+  // resolves each one exactly as a single whole-window pass would. OCR-less
+  // hosts skip this block entirely (ocr_words would return nothing anyway).
+  if (ocr_available()) {
+    std::vector<OcrRegion> regions;
+    std::vector<OcrWord> words;
+    for (const auto& s : stacks_) {
+      const int rw = s.x2 - s.x1, rh = s.y2 - s.y1;
+      if (rw <= 0 || rh <= 0) continue;
+      regions.push_back({s.key, Rect{s.x1, s.y1, s.x2, s.y2}});
+      cv::Mat prep = prepare_for_ocr(window(cv::Rect(s.x1, s.y1, rw, rh)));
+      if (prep.empty() || prep.cols <= 0 || prep.rows <= 0) continue;
+      const bool is_name = s.key.size() > 5 && s.key.compare(s.key.size() - 5, 5, "_name") == 0;
+      const std::string whitelist =
+          is_name ? "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_"
+                  : "0123456789.,$,-B";
+      // prepare_for_ocr scales the crop; map the boxes back to window space.
+      const double sx = static_cast<double>(rw) / prep.cols;
+      const double sy = static_cast<double>(rh) / prep.rows;
+      for (OcrWord ocw : ocr_words(prep, 7, whitelist)) {
+        ocw.x = s.x1 + static_cast<int>(ocw.x * sx);
+        ocw.y = s.y1 + static_cast<int>(ocw.y * sy);
+        ocw.width = static_cast<int>(ocw.width * sx);
+        ocw.height = static_cast<int>(ocw.height * sy);
+        words.push_back(std::move(ocw));
       }
     }
-  }
-  for (const auto& s : stacks_) {
-    const std::string& key = s.key;
-    if (key.size() > 4 && key.compare(key.size() - 4, 4, "_bet") == 0) {
-      int idx = seat_index_from_label(key.substr(0, key.size() - 4));
-      if (idx >= 0 && idx < max_players_) {
-        cv::Mat region = window(cv::Rect(s.x1, s.y1, s.x2 - s.x1, s.y2 - s.y1));
-        auto value = ocr_number(region);
-        if (value) state.seats[idx].bet = *value;
+    const OcrTableReadout readout = parse_ocr_table(words, regions);
+    if (readout.pot) state.total_pot = readout.pot;
+    if (readout.call) state.call_value = readout.call;
+    if (readout.raise) state.raise_value = readout.raise;
+    for (const auto& [idx, seat] : readout.seats) {
+      if (idx < 0 || idx >= max_players_) continue;
+      if (seat.stack) {
+        state.seats[idx].stack = *seat.stack;
+        state.seats[idx].in_hand = true;
+      }
+      if (seat.bet) state.seats[idx].bet = *seat.bet;
+      if (seat.name && !seat.name->empty()) {
+        state.seats[idx].name = *seat.name;
+        state.seats[idx].in_hand = true;
       }
     }
   }

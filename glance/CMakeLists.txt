@@ -21,6 +21,13 @@ option(GLANCE_X11 "build the X11 screen/input backend (needs libx11-dev libxext-
 # back to the null backend.
 option(GLANCE_WIN32 "build the Win32 screen/input backend (user32/gdi32/dwmapi, Windows only)" ON)
 option(GLANCE_MACOS "build the macOS screen/input backend (CoreGraphics, Apple only)" ON)
+# Decode COLOUR PNG with Google Wuffs on the untrusted POST /capture path:
+# ~1.6x faster than stb on full frames AND memory-safe by construction (so the
+# untrusted decode boundary is safe by design, not just by the stb mitigations).
+# Gray PNG and JPEG stay on stb (byte-identical luma + fallback). ON by default;
+# turn OFF to drop the dependency and the ~256 KB it adds to `glance`. See
+# core/src/image_io_wuffs.cpp and tools/decodebench.cpp.
+option(GLANCE_WUFFS "decode colour PNG with Google Wuffs (memory-safe, faster) instead of stb" ON)
 
 include(FetchContent)
 # Single-header deps, pinned to kestrel's known-good json build
@@ -42,6 +49,17 @@ FetchContent_Declare(stb GIT_REPOSITORY https://github.com/nothings/stb.git
                      GIT_TAG 6b5799bae8a1fe3792691ef4b72ae26434c3e799)
 set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 FetchContent_MakeAvailable(json stb)
+
+# Wuffs (prototype PNG decoder, GLANCE_WUFFS). Fetch just the single amalgamated
+# release file, pinned by exact SHA256 (DOWNLOAD_NO_EXTRACT: it is one .c file,
+# not an archive). Emitted in core/src/image_io_wuffs.cpp only.
+if(GLANCE_WUFFS)
+  FetchContent_Declare(wuffs
+    URL https://raw.githubusercontent.com/google/wuffs/v0.3.3/release/c/wuffs-v0.3.c
+    URL_HASH SHA256=ca10c422ebd4bf9f2cc469bafec4d5606eed3db0db7cbe21cb5232249ac0fe68
+    DOWNLOAD_NO_EXTRACT TRUE)
+  FetchContent_MakeAvailable(wuffs)
+endif()
 
 # OpenCV: the distro's prebuilt package (libopencv-dev), NOT a source build.
 # The from-source 5.1.0 we previously Fetched is what made builds slow and disk
@@ -157,6 +175,7 @@ add_library(glance_core
   core/src/template_match.cpp
   core/src/card_vision.cpp
   core/src/ocr.cpp
+  core/src/ocr_table_parser.cpp
   core/src/scraper.cpp
   core/src/server.cpp
   core/src/state_validation.cpp
@@ -185,6 +204,15 @@ target_include_directories(glance_core SYSTEM PUBLIC ${OpenCV_INCLUDE_DIRS})
 # stb headers are PRIVATE (only image_io.cpp includes them) and SYSTEM so their
 # -Wall/-Wextra noise is not counted against glance's zero-warning gate.
 target_include_directories(glance_core SYSTEM PRIVATE ${stb_SOURCE_DIR})
+
+# Wuffs PNG backend (prototype). The amalgamated .c is included by
+# image_io_wuffs.cpp from the download dir (SYSTEM, so its own warnings do not
+# count); GLANCE_WUFFS is PUBLIC so decode_image() and the bench both see it.
+if(GLANCE_WUFFS)
+  target_sources(glance_core PRIVATE core/src/image_io_wuffs.cpp)
+  target_include_directories(glance_core SYSTEM PRIVATE ${wuffs_SOURCE_DIR})
+  target_compile_definitions(glance_core PUBLIC GLANCE_WUFFS=1)
+endif()
 if(HAS_OCR)
   string(REPLACE "\"" "\\\"" TESSERACT_BIN_ESCAPED "${TESSERACT_BIN_PATH}")
   target_compile_definitions(glance_core PUBLIC "GLANCE_OCR=1" "GLANCE_TESSERACT_BIN=\"${TESSERACT_BIN_ESCAPED}\"")
@@ -260,6 +288,30 @@ target_link_libraries(glance-webtest PRIVATE glance_core)
 target_compile_definitions(glance-webtest PRIVATE
   GLANCE_WEBTEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/testdata/webtest")
 
+# decodebench (prototype): stb-vs-Wuffs PNG decode correctness + timing. Only
+# meaningful when both decoders are compiled in, so gate it on GLANCE_WUFFS.
+# Needs core/src on its include path for the internal image_io_backend.h.
+if(GLANCE_WUFFS)
+  add_executable(glance-decodebench tools/decodebench.cpp)
+  target_link_libraries(glance-decodebench PRIVATE glance_core)
+  target_include_directories(glance-decodebench PRIVATE core/src)
+  if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(glance-decodebench PRIVATE -Wall -Wextra)
+  endif()
+endif()
+
+# X11 control-backend integration test (#12): drives the real make_x11() backend
+# against a live window (grab, locate_window, click, type). Needs an X server
+# (Xvfb on headless hosts/CI); self-skips with exit 0 when no display opens.
+# Built only where the X11 backend is (HAS_X11).
+if(HAS_X11)
+  add_executable(glance-x11-itest tools/x11_itest.cpp)
+  target_link_libraries(glance-x11-itest PRIVATE glance_core)
+  if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(glance-x11-itest PRIVATE -Wall -Wextra)
+  endif()
+endif()
+
 add_executable(glance-cardvision tools/cardvision.cpp)
 target_link_libraries(glance-cardvision PRIVATE glance_core)
 
@@ -306,6 +358,17 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(glance-slumbottest PRIVATE -Wall -Wextra)
 endif()
 add_test(NAME slumbottest COMMAND glance-slumbottest)
+
+# OCR table-parser unit tests (tools/ocrtableparsertest.cpp): the ported
+# OCR-words -> table-state logic (amount/name normalization, geometric
+# per-seat/field assignment, header blinds, edge cases) over synthetic
+# OcrWord inputs. Pure logic — needs no tesseract, so it runs everywhere.
+add_executable(glance-ocrtableparsertest tools/ocrtableparsertest.cpp)
+target_link_libraries(glance-ocrtableparsertest PRIVATE glance_core)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(glance-ocrtableparsertest PRIVATE -Wall -Wextra)
+endif()
+add_test(NAME ocrtableparsertest COMMAND glance-ocrtableparsertest)
 
 # Card-vision accuracy gates on the research prototype's labelled datasets
 # (research/test_assets/validation, committed next to glance/). Templates live
