@@ -278,13 +278,17 @@ int main() {
         const cv::Mat decoded = glance::decode_image(bytes, true);
 #ifdef GLANCE_WUFFS
         // Colour PNG goes through Wuffs, which streams the zlib data (no stb
-        // 16-bit intermediate) and caps the output by dimension, so this input
-        // decodes SAFELY to a bounded image instead of being refused — the
-        // ~128 MB bomb cannot form. Either a bounded decode or an empty Mat is
-        // acceptable; an unbounded allocation is what must not happen, and the
-        // dimension cap guarantees it cannot.
-        CHECK(decoded.empty() || (decoded.cols <= 4096 && decoded.rows <= 4096),
-              "16-bit PNG is bounded by Wuffs, never an unbounded allocation");
+        // 16-bit intermediate) and bounds its allocations to the per-decode
+        // budget via the AllocPixbuf/AllocWorkbuf overrides. So this input
+        // decodes to a budget-bounded image, or is refused — never an unbounded
+        // allocation; the ~128 MB bomb cannot form.
+        const long long kBudget = 96LL * 1024 * 1024;
+        const bool bounded =
+            decoded.empty() ||
+            (decoded.cols <= 4096 && decoded.rows <= 4096 &&
+             static_cast<long long>(decoded.total()) * static_cast<long long>(decoded.elemSize()) <=
+                 kBudget);
+        CHECK(bounded, "16-bit PNG stays within the Wuffs decode budget, never unbounded");
 #else
         // stb's per-decode byte budget refuses it before the ~128 MB 16-bit
         // intermediate forms.
