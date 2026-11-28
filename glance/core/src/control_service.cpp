@@ -2,6 +2,7 @@
 
 #include "control.h"
 #include "trace_logger.h"
+#include "verify.h"
 
 namespace glance {
 
@@ -58,6 +59,7 @@ bool ControlService::grab_desktop(bool& table_found, std::string* err) {
   {
     std::lock_guard<std::mutex> g(mu_);
     src_ = InputSource{InputSource::Kind::Desktop, "(desktop)", 0, 0};
+    last_grab_ = LastGrab{LastGrab::Kind::Desktop, 0, 0, 0, 0, ""};
   }
   parse_and_note(img, table_found);
   trace_capture("desktop", img.cols, img.rows);
@@ -77,6 +79,7 @@ bool ControlService::grab_region(int x, int y, int w, int h, bool& table_found, 
   {
     std::lock_guard<std::mutex> g(mu_);
     src_ = InputSource{InputSource::Kind::Desktop, "(region)", x, y};
+    last_grab_ = LastGrab{LastGrab::Kind::Region, x, y, w, h, ""};
   }
   parse_and_note(img, table_found);
   trace_capture("region", img.cols, img.rows);
@@ -106,6 +109,7 @@ bool ControlService::grab_window(const std::string& title, bool& table_found, st
   {
     std::lock_guard<std::mutex> g(mu_);
     src_ = InputSource{InputSource::Kind::Window, title, wx, wy};
+    last_grab_ = LastGrab{LastGrab::Kind::Window, 0, 0, 0, 0, title};
   }
   parse_and_note(img, table_found);
   trace_capture("window", img.cols, img.rows);
@@ -116,10 +120,83 @@ void ControlService::externally_parsed(bool table_found, const cv::Point& origin
   {
     std::lock_guard<std::mutex> g(mu_);
     src_.kind = InputSource::Kind::External;
+    // The client supplies this frame, so there is no live grab to repeat.
+    last_grab_ = LastGrab{};
     found_ = table_found;
     origin_ = table_found ? origin : cv::Point(0, 0);
   }
   trace_capture("capture", 0, 0);
+}
+
+// -- closed loop (act -> observe -> confirm) -------------------------------
+
+bool ControlService::recapture(bool& table_found, std::string* err) {
+  LastGrab g;
+  {
+    std::lock_guard<std::mutex> lk(mu_);
+    g = last_grab_;
+  }
+  switch (g.kind) {
+    case LastGrab::Kind::Desktop:
+      return grab_desktop(table_found, err);
+    case LastGrab::Kind::Region:
+      return grab_region(g.x, g.y, g.w, g.h, table_found, err);
+    case LastGrab::Kind::Window:
+      return grab_window(g.window_title, table_found, err);
+    default:
+      if (err)
+        *err =
+            "no prior live grab to recapture; POST the post-action frame to /capture instead";
+      return false;
+  }
+}
+
+nlohmann::json ControlService::ActVerify::to_json() const {
+  nlohmann::json j;
+  j["acted"] = acted;
+  j["recaptured"] = recaptured;
+  if (verify) {
+    j["verify"] = {{"satisfied", verify->satisfied},
+                   {"reason", verify->reason},
+                   {"changes", verify->changes}};
+  }
+  return j;
+}
+
+bool ControlService::act_and_verify(const ClickRequest& req, const ActExpectation& expect,
+                                    ActVerify& out, std::string* err) {
+  out = ActVerify{};
+  // "before" = the state from the client's most recent grab (pre-action).
+  const TableState before =
+      (scraper_ && scraper_->last_state()) ? *scraper_->last_state() : TableState{};
+
+  nlohmann::json detail;
+  out.acted = click(req, detail, err);  // click() traces the action
+  if (!out.acted) return false;
+
+  // Re-grab the same source to observe the effect.
+  bool table_found = false;
+  std::string rerr;
+  out.recaptured = recapture(table_found, &rerr);
+  if (!out.recaptured) return true;  // acted, but there is nothing to verify against
+
+  // "after": the fresh parse, or an empty state when the table is no longer
+  // found (scrape keeps the previous last_state on a miss, so gate on
+  // table_found rather than reading a stale state).
+  const TableState after = (table_found && scraper_ && scraper_->last_state())
+                               ? *scraper_->last_state()
+                               : TableState{};
+  out.verify = verify_after_act(before, after, expect);
+
+  // Trace the post-action state with the verify outcome (post_state event).
+  if (tracer_) {
+    nlohmann::json pv = to_json(after);
+    pv["verify"] = {{"satisfied", out.verify->satisfied},
+                    {"reason", out.verify->reason},
+                    {"changes", out.verify->changes}};
+    tracer_->log(TraceLogger::Event::PostState, std::move(pv));
+  }
+  return true;
 }
 
 std::string ControlService::backend_name() const { return backend_ ? backend_->name : "null"; }

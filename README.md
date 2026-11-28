@@ -81,6 +81,7 @@ dashboard on the same port (default 8000).
 | `GET /frame.png` | the last captured frame (404 until the first capture) |
 | `POST /recognize-card[?slot=]` | body: a card-crop image → the card-vision reading (409 when the mapping has no `card_vision`) |
 | `POST /grab` `/click` `/key` `/sequence` | control: grab a window/region, click a named action or coordinates, inject keys/text |
+| `POST /act_verify` | the closed loop: inject an action, re-grab the same source and verify the effect against an expectation (act → observe → confirm) → `{acted, recaptured, verify?}` |
 | `POST /login` `/new_hand` `/act` | the Slumbot-mirroring control plane (plain flat paths): mint a token, read the hand's state, and take an action (`{token, incr}`) that maps to a click |
 
 The control routes (`/grab`…`/act`) are a thin control + translation surface,

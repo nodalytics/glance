@@ -2,6 +2,7 @@
 
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -10,6 +11,7 @@
 
 #include "control.h"
 #include "scraper.h"
+#include "verify.h"  // ActExpectation, VerifyResult (the closed loop)
 
 namespace glance {
 
@@ -65,6 +67,17 @@ class ControlService {
     nlohmann::json detail;   // e.g. {"x":..., "y":..., "kind":"button"}
   };
 
+  // Outcome of the closed loop (act_and_verify): the action was injected, the
+  // post-action frame was re-grabbed + parsed, and — when it was — the effect
+  // was checked against the expectation. `verify` is absent when there was no
+  // live grab to repeat (e.g. the client drives frames via POST /capture).
+  struct ActVerify {
+    bool acted = false;
+    bool recaptured = false;
+    std::optional<VerifyResult> verify;
+    nlohmann::json to_json() const;
+  };
+
   explicit ControlService(TableScraper* scraper);
   ControlService(TableScraper* scraper, std::shared_ptr<control::Backend> backend);
 
@@ -102,6 +115,20 @@ class ControlService {
   // executed in order; every step is reported regardless of failures.
   std::vector<StepResult> sequence(const nlohmann::json& steps);
 
+  // -- closed loop (act -> observe -> confirm) --------------------------------
+  // Repeat the most recent LIVE grab (desktop / region / window), re-parsing
+  // the frame. Returns false when there was no live grab to repeat (the client
+  // drives frames via POST /capture) or the backend has no display.
+  bool recapture(bool& table_found, std::string* err);
+  // Inject a click, re-grab the same source, and verify the effect against the
+  // expectation — the north-star act -> observe -> confirm loop, traced end to
+  // end when a logger is attached. The "before" state is the scraper's last
+  // parsed state (the client's pre-action grab). Returns false only when the
+  // action itself failed; a missing re-grab is reported in out.recaptured, not
+  // as an error.
+  bool act_and_verify(const ClickRequest& req, const ActExpectation& expect, ActVerify& out,
+                      std::string* err);
+
   // -- state -------------------------------------------------------------------
   InputSource input_source() const;
   bool table_found() const;
@@ -116,12 +143,21 @@ class ControlService {
   // logger is attached. Called after the parse, with mu_ NOT held.
   void trace_capture(const char* source, int frame_w, int frame_h);
 
+  // How to repeat the last LIVE grab for recapture(); External/None cannot be
+  // repeated (the client supplies those frames).
+  struct LastGrab {
+    enum class Kind { None, Desktop, Region, Window } kind = Kind::None;
+    int x = 0, y = 0, w = 0, h = 0;  // Region
+    std::string window_title;        // Window
+  };
+
   TableScraper* scraper_ = nullptr;
   std::shared_ptr<control::Backend> backend_;
   TraceLogger* tracer_ = nullptr;  // not owned; nullptr = logging off (zero cost)
 
   mutable std::mutex mu_;
   InputSource src_;
+  LastGrab last_grab_;
   bool found_ = false;
   cv::Point origin_{0, 0};
 };

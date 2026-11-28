@@ -413,6 +413,20 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 add_test(NAME verifytest COMMAND glance-verifytest)
 
+# Closed-loop test (tools/actverifytest.cpp): ControlService::act_and_verify
+# over the null backend (degraded) and end to end over a fake screen replaying
+# real ACR frames through the acr mapping. Self-skips without the research
+# images, like acrtest.
+add_executable(glance-actverifytest tools/actverifytest.cpp)
+target_link_libraries(glance-actverifytest PRIVATE glance_core)
+target_compile_definitions(glance-actverifytest PRIVATE
+  GLANCE_ACR_PACKAGE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/packages/acr"
+  GLANCE_RESEARCH_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../research")
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(glance-actverifytest PRIVATE -Wall -Wextra)
+endif()
+add_test(NAME actverifytest COMMAND glance-actverifytest)
+
 # Card-vision accuracy gates on the research prototype's labelled datasets
 # (research/test_assets/validation, committed next to glance/). Templates live
 # in testdata/card_vision. Skipped when the research tree is not present.
