@@ -1,6 +1,7 @@
 #include "control_service.h"
 
 #include "control.h"
+#include "trace_logger.h"
 
 namespace glance {
 
@@ -9,6 +10,29 @@ ControlService::ControlService(TableScraper* scraper)
 
 ControlService::ControlService(TableScraper* scraper, std::shared_ptr<control::Backend> backend)
     : scraper_(scraper), backend_(std::move(backend)) {}
+
+void ControlService::set_trace_logger(TraceLogger* logger) { tracer_ = logger; }
+
+void ControlService::trace_capture(const char* source, int frame_w, int frame_h) {
+  if (!tracer_) return;  // logging off: zero cost
+  tracer_->begin_cycle();
+  bool found;
+  cv::Point origin;
+  {
+    std::lock_guard<std::mutex> g(mu_);
+    found = found_;
+    origin = origin_;
+  }
+  nlohmann::json grab;
+  grab["source"] = source;
+  if (frame_w > 0 && frame_h > 0) grab["frame"] = {{"w", frame_w}, {"h", frame_h}};
+  grab["table_found"] = found;
+  if (found) grab["origin"] = {{"x", origin.x}, {"y", origin.y}};
+  tracer_->log(TraceLogger::Event::Grab, std::move(grab));
+  // The parsed state, when the table was found and the scraper kept it.
+  if (found && scraper_ && scraper_->last_state())
+    tracer_->log(TraceLogger::Event::State, to_json(*scraper_->last_state()));
+}
 
 // -- capture -------------------------------------------------------------
 
@@ -36,6 +60,7 @@ bool ControlService::grab_desktop(bool& table_found, std::string* err) {
     src_ = InputSource{InputSource::Kind::Desktop, "(desktop)", 0, 0};
   }
   parse_and_note(img, table_found);
+  trace_capture("desktop", img.cols, img.rows);
   return true;
 }
 
@@ -54,6 +79,7 @@ bool ControlService::grab_region(int x, int y, int w, int h, bool& table_found, 
     src_ = InputSource{InputSource::Kind::Desktop, "(region)", x, y};
   }
   parse_and_note(img, table_found);
+  trace_capture("region", img.cols, img.rows);
   return true;
 }
 
@@ -82,14 +108,18 @@ bool ControlService::grab_window(const std::string& title, bool& table_found, st
     src_ = InputSource{InputSource::Kind::Window, title, wx, wy};
   }
   parse_and_note(img, table_found);
+  trace_capture("window", img.cols, img.rows);
   return true;
 }
 
 void ControlService::externally_parsed(bool table_found, const cv::Point& origin) {
-  std::lock_guard<std::mutex> g(mu_);
-  src_.kind = InputSource::Kind::External;
-  found_ = table_found;
-  origin_ = table_found ? origin : cv::Point(0, 0);
+  {
+    std::lock_guard<std::mutex> g(mu_);
+    src_.kind = InputSource::Kind::External;
+    found_ = table_found;
+    origin_ = table_found ? origin : cv::Point(0, 0);
+  }
+  trace_capture("capture", 0, 0);
 }
 
 std::string ControlService::backend_name() const { return backend_ ? backend_->name : "null"; }
@@ -173,6 +203,13 @@ bool ControlService::click(const ClickRequest& req, nlohmann::json& out_detail, 
   out_detail["y"] = y;
   out_detail["kind"] = kind;
   if (!req.target.empty()) out_detail["action"] = req.target;
+  if (tracer_) {
+    nlohmann::json a = out_detail;  // x/y/kind/action, as reported to the client
+    a["type"] = "click";
+    a["button"] = req.button;
+    a["backend"] = backend_name();
+    tracer_->log(TraceLogger::Event::Action, std::move(a));
+  }
   return true;
 }
 
@@ -189,6 +226,17 @@ bool ControlService::key(const KeyRequest& req, std::string* err) {
     ok = backend_->input->type_text(req.text);
   } else if (err) {
     *err = "empty key request";
+  }
+  if (ok && tracer_) {
+    nlohmann::json a;
+    a["type"] = "key";
+    a["kind"] = "key";
+    if (!req.keysym.empty())
+      a["key"] = req.keysym;
+    else
+      a["text"] = req.text;
+    a["backend"] = backend_name();
+    tracer_->log(TraceLogger::Event::Action, std::move(a));
   }
   return ok;
 }

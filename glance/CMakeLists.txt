@@ -190,6 +190,7 @@ add_library(glance_core
   core/src/state_validation.cpp
   core/src/control.cpp
   core/src/control_service.cpp
+  core/src/trace_logger.cpp
   core/src/slumbot_action.cpp
   core/src/screen_x11.cpp
   core/src/screen_win.cpp
@@ -379,6 +380,17 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(glance-slumbottest PRIVATE -Wall -Wextra)
 endif()
 add_test(NAME slumbottest COMMAND glance-slumbottest)
+
+# Trace-logger unit tests (tools/tracetest.cpp): the JSONL trace logger
+# (trace_logger.h) and its optional wiring into ControlService. Synthetic
+# operate cycles (hand-built TableStates) + the null control backend, so it
+# needs no display and no tesseract and runs on every platform.
+add_executable(glance-tracetest tools/tracetest.cpp)
+target_link_libraries(glance-tracetest PRIVATE glance_core)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(glance-tracetest PRIVATE -Wall -Wextra)
+endif()
+add_test(NAME tracetest COMMAND glance-tracetest)
 
 # OCR table-parser unit tests (tools/ocrtableparsertest.cpp): the ported
 # OCR-words -> table-state logic (amount/name normalization, geometric
