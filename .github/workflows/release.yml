@@ -1,0 +1,167 @@
+name: release
+
+# Manual release. Run it from the Actions tab → "release" → Run workflow:
+# enter the version (e.g. 0.3.0) and tick "publish" to cut the release. It
+# builds glance on Linux, macOS and Windows (prebuilt OpenCV, never a source
+# build — same as ci.yml), packages each as an archive (the glance +
+# glance-server binaries, the acr package, README) and, when "publish" is on,
+# creates the vX.Y.Z tag and a GitHub Release with the archives and
+# auto-generated notes. With "publish" off it only builds + uploads the
+# archives as workflow artifacts (a dry run). Never triggers on its own.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version, e.g. 0.3.0 (no leading v)"
+        required: true
+      publish:
+        description: "Publish a GitHub Release (off = build + package only)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, name: linux-x64 }
+          - { os: macos-latest, name: macos-arm64 }
+          - { os: windows-latest, name: windows-x64 }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: ver
+        shell: bash
+        env:
+          # Read the dispatch input via env, never interpolated into the script
+          # body, and validate its charset before it flows into later steps.
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          V="$INPUT_VERSION"
+          if ! printf '%s' "$V" | grep -Eq '^[0-9A-Za-z.+-]+$'; then
+            echo "::error::invalid version '$V'"; exit 1
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "glance version: $V"
+
+      # ---- prebuilt OpenCV (never built from source), per OS ----
+      - name: Install OpenCV (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libopencv-dev libx11-dev libxext-dev libxtst-dev
+
+      - name: Install OpenCV (macOS)
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+        run: brew install opencv
+
+      - name: Install OpenCV (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install opencv -y --no-progress
+          $tools = if ($env:ChocolateyToolsLocation) { $env:ChocolateyToolsLocation } else { 'C:\tools' }
+          $cfg = Get-ChildItem (Join-Path $tools 'opencv\build') -Recurse -Filter OpenCVConfig.cmake |
+                 Where-Object { $_.DirectoryName -match '\\x64\\vc\d+\\lib$' } |
+                 Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $cfg) { throw "OpenCVConfig.cmake not found under $tools\opencv\build" }
+          $bin = Join-Path (Split-Path $cfg.DirectoryName -Parent) 'bin'
+          "OpenCV_DIR=$($cfg.DirectoryName)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "OPENCV_BIN=$bin" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+
+      # ---- configure + build Release, version from the tag ----
+      - name: Configure + build (Linux/macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          EXTRA=""
+          if [ "${{ runner.os }}" = "macOS" ]; then EXTRA="-DCMAKE_PREFIX_PATH=$(brew --prefix)"; fi
+          cmake -B glance/build -S glance -DCMAKE_BUILD_TYPE=Release -DGLANCE_APP=OFF \
+            -DGLANCE_VERSION="${{ steps.ver.outputs.version }}" $EXTRA
+          cmake --build glance/build --parallel
+
+      - name: Configure + build (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          cmake -B glance/build -S glance -DOpenCV_DIR="$env:OpenCV_DIR" -DGLANCE_APP=OFF -DGLANCE_VERSION="${{ steps.ver.outputs.version }}"
+          cmake --build glance/build --config Release --parallel
+
+      # ---- package ----
+      - name: Package (Linux/macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          V="${{ steps.ver.outputs.version }}"
+          D="glance-$V-${{ matrix.name }}"
+          mkdir -p "stage/$D"
+          cp glance/build/glance glance/build/glance-server "stage/$D/"
+          strip "stage/$D/glance" "stage/$D/glance-server" || true
+          cp -r glance/packages "stage/$D/"
+          cp README.md "stage/$D/" 2>/dev/null || true
+          tar czf "$D.tar.gz" -C stage "$D"
+          echo "ASSET=$D.tar.gz" >> "$GITHUB_ENV"
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $V = "${{ steps.ver.outputs.version }}"
+          $D = "glance-$V-${{ matrix.name }}"
+          New-Item -ItemType Directory -Force "stage/$D" | Out-Null
+          Copy-Item glance/build/Release/glance.exe, glance/build/Release/glance-server.exe "stage/$D/"
+          Copy-Item -Recurse glance/packages "stage/$D/"
+          Copy-Item README.md "stage/$D/" -ErrorAction SilentlyContinue
+          # Bundle the OpenCV runtime DLL so the archive runs standalone.
+          Get-ChildItem $env:OPENCV_BIN -Filter 'opencv_world*.dll' | Copy-Item -Destination "stage/$D/"
+          Compress-Archive -Path "stage/$D/*" -DestinationPath "$D.zip"
+          "ASSET=$D.zip" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ env.ASSET }}
+          if-no-files-found: error
+
+  # Publish a GitHub Release with every platform's archive — only when the run
+  # was dispatched with "publish" ticked. Creates the vX.Y.Z tag at this commit.
+  publish:
+    name: publish release
+    needs: build
+    if: github.event.inputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download archives
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          V="$INPUT_VERSION"
+          if ! printf '%s' "$V" | grep -Eq '^[0-9A-Za-z.+-]+$'; then
+            echo "::error::invalid version '$V'"; exit 1
+          fi
+          ls -la dist
+          gh release create "v$V" dist/* \
+            --title "v$V" \
+            --generate-notes \
+            --target "${GITHUB_SHA}"
