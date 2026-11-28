@@ -3,6 +3,8 @@
 #include <memory>
 #include <string>
 
+#include "verify.h"  // ActExpectation (the /act_verify closed loop)
+
 namespace glance {
 
 ControlRoutes::ControlRoutes(ScreenshotService* service, TableScraper* scraper, ControlService* control)
@@ -227,6 +229,66 @@ void ControlRoutes::install(httplib::Server& srv) {
     }
     out["steps"] = std::move(steps);
     res.set_content(out.dump(), "application/json");
+  });
+
+  // POST /act_verify — the closed loop: inject an action, re-grab the same
+  // source, and verify the effect against an expectation (act -> observe ->
+  // confirm). Body:
+  //   {"action": "call"} | {"click": {"x","y","button"?: 1..3}},
+  //   "expect"?: {"kind": "changed"|"my_turn_ended"|"field_changed"|"stage_advanced",
+  //               "field"?: "pot"}   (default kind: "changed")
+  // 200: {"acted", "recaptured", "verify"?: {"satisfied","reason","changes"}}
+  //   recaptured=false means the action landed but there was no live grab to
+  //   repeat (e.g. a client driving frames via /capture) — re-POST the frame.
+  // 400 bad body, 422 the action could not be performed.
+  srv.Post("/act_verify", [this](const httplib::Request& req, httplib::Response& res) {
+    nlohmann::json j;
+    try {
+      j = req.body.empty() ? nlohmann::json::object() : nlohmann::json::parse(req.body);
+      if (!j.is_object()) throw std::runtime_error("body must be a JSON object");
+    } catch (const std::exception& e) {
+      res.set_content(error_res(std::string("invalid JSON body: ") + e.what()).dump(),
+                      "application/json");
+      res.status = 400;
+      return;
+    }
+    ControlService::ClickRequest cr;
+    if (j.contains("action") && j["action"].is_string()) {
+      cr.target = j["action"].get<std::string>();
+    } else if (j.contains("click") && j["click"].is_object()) {
+      const auto& c = j["click"];
+      cr.use_coords = true;
+      cr.x = c.value("x", 0);
+      cr.y = c.value("y", 0);
+      cr.button = c.value("button", 1);
+    } else {
+      res.set_content(error_res("body needs \"action\" or \"click\"").dump(), "application/json");
+      res.status = 400;
+      return;
+    }
+    ActExpectation expect;  // default: kChanged (the action did something)
+    if (j.contains("expect") && j["expect"].is_object()) {
+      const auto& e = j["expect"];
+      const std::string kind = e.value("kind", std::string("changed"));
+      if (kind == "my_turn_ended") {
+        expect.kind = ActExpectation::Kind::kMyTurnEnded;
+      } else if (kind == "field_changed") {
+        expect.kind = ActExpectation::Kind::kFieldChanged;
+        expect.field = e.value("field", std::string());
+      } else if (kind == "stage_advanced") {
+        expect.kind = ActExpectation::Kind::kStageAdvanced;
+      } else {
+        expect.kind = ActExpectation::Kind::kChanged;
+      }
+    }
+    ControlService::ActVerify out;
+    std::string err;
+    if (!ctrl_->act_and_verify(cr, expect, out, &err)) {
+      res.set_content(error_res(err).dump(), "application/json");
+      res.status = 422;
+      return;
+    }
+    res.set_content(out.to_json().dump(), "application/json");
   });
 }
 
