@@ -186,6 +186,15 @@ decode (libjpeg/libpng vs stb). Recognition is unchanged: PNG decode is
 lossless so every card-vision accuracy gate is bit-identical, and the real ACR
 board still reads **Ah 8s Jh Jd 2h** template-free from the JPEG grab.
 
+**Colour PNG via Wuffs.** The untrusted `POST /capture` path decodes colour PNG
+through Google Wuffs (`core/src/image_io_wuffs.cpp`, `GLANCE_WUFFS`, on by
+default): memory-safe by construction — so the untrusted decode boundary is
+safe by design, not only by the stb signature/dimension/budget mitigations —
+and faster than stb (1600×900 frame: 21.9 → 13.8 ms, ~1.6×). Gray PNG and JPEG
+stay on the stb single headers (byte-identical luma; stb is also the Wuffs
+fallback). Wuffs compiles into the binary (no new runtime `.so`), taking
+`glance` to ~1791 KB stripped — still well under the 3072 KB budget.
+
 Rules: no dependency without a measured reason; optional parts stay
 optional; CI fails if the stripped `glance` binary exceeds its budget.
 

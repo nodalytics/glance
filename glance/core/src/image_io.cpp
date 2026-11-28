@@ -1,5 +1,7 @@
 #include "image_io.h"
 
+#include "image_io_backend.h"
+
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -135,6 +137,15 @@ bool has_png_or_jpeg_magic(const unsigned char* d, std::size_t n) {
   return false;
 }
 
+#ifdef GLANCE_WUFFS
+// True if the bytes carry the 8-byte PNG signature (used to pick the Wuffs path;
+// JPEG always stays on stb). Only needed when the Wuffs backend is compiled in.
+bool is_png(const unsigned char* d, std::size_t n) {
+  static const unsigned char kPng[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
+  return n >= sizeof(kPng) && std::memcmp(d, kPng, sizeof(kPng)) == 0;
+}
+#endif
+
 // True if (w, h) is a sane, decodable size within the untrusted-input bounds.
 bool dims_ok(int w, int h) {
   return w > 0 && h > 0 && w <= kMaxImageDim && h <= kMaxImageDim &&
@@ -166,16 +177,15 @@ void append_bytes(void* ctx, void* data, int size) {
 
 }  // namespace
 
-cv::Mat decode_image(const unsigned char* data, std::size_t size, bool color) {
+namespace detail {
+
+cv::Mat decode_stb(const unsigned char* data, std::size_t size, bool color) {
   // Fresh budget for this decode (stb frees as it goes, so this is normally
   // already zero — belt and suspenders against a prior aborted decode).
   reset_stb_budget();
   if (data == nullptr || size == 0) return {};
   // stb takes an int length; refuse anything that would overflow it.
   if (size > static_cast<std::size_t>(std::numeric_limits<int>::max())) return {};
-  // Untrusted input: reject by format signature, then by header dimensions,
-  // before stb allocates anything.
-  if (!has_png_or_jpeg_magic(data, size)) return {};
 
   const int len = static_cast<int>(size);
   int info_w = 0, info_h = 0, info_c = 0;
@@ -201,6 +211,30 @@ cv::Mat decode_image(const unsigned char* data, std::size_t size, bool color) {
   } catch (const cv::Exception&) {
     return {};
   }
+}
+
+}  // namespace detail
+
+cv::Mat decode_image(const unsigned char* data, std::size_t size, bool color) {
+  if (data == nullptr || size == 0) return {};
+  // stb takes an int length; refuse anything that would overflow it.
+  if (size > static_cast<std::size_t>(std::numeric_limits<int>::max())) return {};
+  // Untrusted input: reject by format signature before any decoder runs.
+  if (!has_png_or_jpeg_magic(data, size)) return {};
+
+#ifdef GLANCE_WUFFS
+  // Colour PNG decodes through Wuffs (faster + memory-safe; it caps dimensions
+  // internally). Gray stays on stb so its RGB->luma is byte-identical to the
+  // pre-Wuffs output (Wuffs' luma coefficients differ); JPEG stays on stb too.
+  // Any Wuffs failure falls back to stb, which keeps the dimension caps and the
+  // per-decode allocation budget.
+  if (color && is_png(data, size)) {
+    cv::Mat m = detail::decode_png_wuffs(data, size, /*color=*/true);
+    if (!m.empty()) return m;
+  }
+#endif
+
+  return detail::decode_stb(data, size, color);
 }
 
 cv::Mat decode_image(const std::vector<unsigned char>& data, bool color) {

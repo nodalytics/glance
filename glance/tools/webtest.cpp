@@ -275,8 +275,22 @@ int main() {
         std::ifstream bf(bomb_file, std::ios::binary);
         if (sz) bf.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(sz));
         CHECK(sz > 0 && sz < 2u * 1024 * 1024, "budget-bomb asset is a small file");
-        CHECK(glance::decode_image(bytes, true).empty(),
+        const cv::Mat decoded = glance::decode_image(bytes, true);
+#ifdef GLANCE_WUFFS
+        // Colour PNG goes through Wuffs, which streams the zlib data (no stb
+        // 16-bit intermediate) and caps the output by dimension, so this input
+        // decodes SAFELY to a bounded image instead of being refused — the
+        // ~128 MB bomb cannot form. Either a bounded decode or an empty Mat is
+        // acceptable; an unbounded allocation is what must not happen, and the
+        // dimension cap guarantees it cannot.
+        CHECK(decoded.empty() || (decoded.cols <= 4096 && decoded.rows <= 4096),
+              "16-bit PNG is bounded by Wuffs, never an unbounded allocation");
+#else
+        // stb's per-decode byte budget refuses it before the ~128 MB 16-bit
+        // intermediate forms.
+        CHECK(decoded.empty(),
               "decode_image rejects a 16-bit PNG that would inflate past the budget");
+#endif
       } else {
         std::printf("  (skip: budget-bomb asset not present)\n");
         std::fflush(stdout);
