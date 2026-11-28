@@ -81,9 +81,9 @@ endif()
 # TIFF/WebP/OpenEXR/GDAL/... runtime libraries. On the Windows prebuilt this is
 # a no-op for linkage (opencv_world bundles every module), but it keeps the
 # requested-component list honest across all three OSes.
-find_package(OpenCV 4.5 QUIET COMPONENTS core imgproc)
+find_package(OpenCV 4.5 QUIET COMPONENTS core imgproc photo)
 if(NOT OpenCV_FOUND)
-  find_package(OpenCV REQUIRED COMPONENTS core imgproc)
+  find_package(OpenCV REQUIRED COMPONENTS core imgproc photo)
   if(OpenCV_VERSION VERSION_LESS 4.5)
     message(FATAL_ERROR "glance needs OpenCV >= 4.5, found ${OpenCV_VERSION}")
   endif()
@@ -95,7 +95,7 @@ set(GLANCE_OPENCV_LIBS ${OpenCV_LIBS})
 # OpenCV 5 split contour geometry (contourArea, boundingRect, matchShapes —
 # used by core/card_vision.cpp) into a new `geometry` module.
 if(OpenCV_VERSION VERSION_GREATER_EQUAL 5.0)
-  find_package(OpenCV REQUIRED COMPONENTS core imgproc geometry)
+  find_package(OpenCV REQUIRED COMPONENTS core imgproc photo geometry)
   set(GLANCE_OPENCV_LIBS ${OpenCV_LIBS})
 endif()
 message(STATUS "glance: OpenCV ${OpenCV_VERSION} (${GLANCE_OPENCV_LIBS})")
@@ -174,6 +174,9 @@ add_library(glance_core
   core/src/image_io.cpp
   core/src/template_match.cpp
   core/src/card_vision.cpp
+  core/src/card_detector.cpp
+  core/src/preprocessing.cpp
+  core/src/reference_region.cpp
   core/src/ocr.cpp
   core/src/ocr_table_parser.cpp
   core/src/scraper.cpp
@@ -418,33 +421,14 @@ endif()
 
 
 
-# Optional offline image helper tests.
-option(GLANCE_OFFLINE_IMAGE_TESTS
-  "Build offline image preprocessing and region tests" OFF)
-
-if(GLANCE_OFFLINE_IMAGE_TESTS)
-  find_package(OpenCV REQUIRED COMPONENTS core imgproc photo)
-
-  add_executable(glance-image-helpers-selftest
-    tools/image_helpers_selftest.cpp
-    core/src/preprocessing.cpp
-    core/src/reference_region.cpp
-  )
-
-  target_include_directories(glance-image-helpers-selftest
-    PRIVATE core/include
-  )
-
-  target_include_directories(glance-image-helpers-selftest
-    SYSTEM PRIVATE ${OpenCV_INCLUDE_DIRS}
-  )
-
-  target_link_libraries(glance-image-helpers-selftest
-    PRIVATE ${OpenCV_LIBS}
-  )
-
-  add_test(
-    NAME image_helpers_selftest
-    COMMAND glance-image-helpers-selftest
-  )
+# Image preprocessing + reference-region card detector helpers (#9).
+# preprocessing.cpp / reference_region.cpp / card_detector.cpp are compiled into
+# glance_core (above); this is their unit test, registered in the default ctest
+# so CI builds and runs it on every platform (the old GLANCE_OFFLINE_IMAGE_TESTS
+# option kept it out of CI entirely).
+add_executable(glance-image-helpers-selftest tools/image_helpers_selftest.cpp)
+target_link_libraries(glance-image-helpers-selftest PRIVATE glance_core)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(glance-image-helpers-selftest PRIVATE -Wall -Wextra)
 endif()
+add_test(NAME image_helpers_selftest COMMAND glance-image-helpers-selftest)
