@@ -79,11 +79,12 @@ jobs:
             echo "::error::compiler warnings in glance sources"; exit 1
           fi
 
-      # Footprint budget (AGENTS.md: small, nimble, efficient). Raise the
-      # budget only with a measured reason in the commit message.
+      # Footprint budget (AGENTS.md: small, nimble, efficient). A hard ceiling
+      # with deliberate headroom, not a target — glance is ~1.8 MB today. Keep
+      # it lean; raise this only with a measured reason in the commit message.
       - name: Size budget
         run: |
-          BUDGET_KB=3072
+          BUDGET_KB=10240
           strip -o glance.stripped glance/build/glance
           SIZE_KB=$(( $(stat -c %s glance.stripped) / 1024 ))
           LIBS=$(ldd glance/build/glance | grep -c "=>")

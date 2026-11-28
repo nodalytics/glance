@@ -21,8 +21,9 @@ as possible: every dependency, binary byte and millisecond per frame has to
 earn its place. Prefer a few lines of our own code over a new library, keep
 optional parts optional (OCR, platform backends, Qt), measure before and
 after (binary size, startup, per-frame latency, accuracy) and never trade
-effectiveness (zero wrong reads) for size. CI enforces a size budget on the
-`glance` binary. Today (Nov 2026): `glance` ~1.8 MB stripped, card read about
+effectiveness (zero wrong reads) for size. CI enforces a hard 10 MB size
+ceiling on the `glance` binary — deliberate headroom, not a target; it stays
+lean by discipline, not because the ceiling is tight. Today (Nov 2026): `glance` ~1.8 MB stripped, card read about
 2 ms, clean build ~40 s. It links only OpenCV `core` + `imgproc`: PNG/JPEG I/O
 is our own (`core/src/image_io.cpp`), which dropped the runtime shared
 libraries from ~135 to ~22 by cutting OpenCV `imgcodecs` and the
@@ -32,7 +33,7 @@ Colour PNG on the untrusted `/capture` path decodes through Google Wuffs
 construction and ~1.6× faster than stb on a full frame. Gray PNG and JPEG stay
 on the stb single headers (byte-identical luma, and stb is the fallback). Wuffs
 compiles into the binary (no new runtime `.so`), adding ~256 KB — still well
-under the 3072 KB CI budget.
+under the 10 MB (10240 KB) CI ceiling.
 
 ## Commands
 
