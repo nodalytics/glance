@@ -184,6 +184,7 @@ add_library(glance_core
   core/src/reference_region.cpp
   core/src/ocr.cpp
   core/src/ocr_table_parser.cpp
+  core/src/verify.cpp
   core/src/scraper.cpp
   core/src/server.cpp
   core/src/state_validation.cpp
@@ -389,6 +390,16 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(glance-ocrtableparsertest PRIVATE -Wall -Wextra)
 endif()
 add_test(NAME ocrtableparsertest COMMAND glance-ocrtableparsertest)
+
+# Verify-after-act unit tests (tools/verifytest.cpp): the generic state diff and
+# the act-expectation checks over synthetic TableStates. Pure logic — no display
+# or tesseract — so it runs everywhere.
+add_executable(glance-verifytest tools/verifytest.cpp)
+target_link_libraries(glance-verifytest PRIVATE glance_core)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(glance-verifytest PRIVATE -Wall -Wextra)
+endif()
+add_test(NAME verifytest COMMAND glance-verifytest)
 
 # Card-vision accuracy gates on the research prototype's labelled datasets
 # (research/test_assets/validation, committed next to glance/). Templates live
