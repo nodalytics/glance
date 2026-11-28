@@ -299,6 +299,18 @@ if(GLANCE_WUFFS)
   endif()
 endif()
 
+# X11 control-backend integration test (#12): drives the real make_x11() backend
+# against a live window (grab, locate_window, click, type). Needs an X server
+# (Xvfb on headless hosts/CI); self-skips with exit 0 when no display opens.
+# Built only where the X11 backend is (HAS_X11).
+if(HAS_X11)
+  add_executable(glance-x11-itest tools/x11_itest.cpp)
+  target_link_libraries(glance-x11-itest PRIVATE glance_core)
+  if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(glance-x11-itest PRIVATE -Wall -Wextra)
+  endif()
+endif()
+
 add_executable(glance-cardvision tools/cardvision.cpp)
 target_link_libraries(glance-cardvision PRIVATE glance_core)
 

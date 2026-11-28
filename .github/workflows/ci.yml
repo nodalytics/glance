@@ -50,7 +50,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq libopencv-dev tesseract-ocr \
-            libx11-dev libxext-dev libxtst-dev qt6-base-dev ccache
+            libx11-dev libxext-dev libxtst-dev qt6-base-dev xvfb ccache
 
       - name: ccache
         uses: actions/cache@v4
@@ -93,6 +93,12 @@ jobs:
 
       - name: Test
         run: ctest --test-dir glance/build --output-on-failure
+
+      # The X11 control backend (grab + XTest click/key) can only be exercised
+      # against a live X server, so it is not a ctest; run it under Xvfb here.
+      # It self-skips (exit 0) when no display opens.
+      - name: X11 control backend (integration, under Xvfb)
+        run: xvfb-run -a glance/build/glance-x11-itest
 
       # Accuracy reports for every research dataset (the gates already ran in
       # ctest; these are the full per-card JSONs for inspection).
