@@ -49,16 +49,45 @@
 namespace glance::detail {
 namespace {
 
-constexpr uint32_t kMaxDim = 4096;  // mirrors image_io.cpp's kMaxImageDim
+constexpr uint32_t kMaxDim = 4096;                           // mirrors image_io.cpp's kMaxImageDim
+constexpr uint64_t kMaxImagePixels = 16ull * 1024 * 1024;    // mirrors image_io.cpp's kMaxImagePixels
+constexpr uint64_t kDecodeByteBudget = 96ull * 1024 * 1024;  // mirrors kStbDecodeByteBudget
 
-// Force a packed 24-bit BGR (colour) or 8-bit Y (gray) output, so the decoded
-// plane maps straight onto a cv::Mat with no extra channel swap or alpha.
-class PixfmtCallbacks : public wuffs_aux::DecodeImageCallbacks {
+// Force a packed 24-bit BGR (colour) or 8-bit Y (gray) output (so the decoded
+// plane maps straight onto a cv::Mat), AND cap peak memory to the same
+// per-decode budget the stb path enforces. Wuffs already bounds dimensions via
+// DecodeImageArgMaxInclDimension; the AllocPixbuf/AllocWorkbuf overrides add the
+// explicit byte ceiling, so no crafted PNG can drive the decode past the budget
+// on the untrusted /capture boundary (defence in depth, matching decode_stb).
+class BudgetedPixfmtCallbacks : public wuffs_aux::DecodeImageCallbacks {
  public:
-  explicit PixfmtCallbacks(bool color) : color_(color) {}
+  explicit BudgetedPixfmtCallbacks(bool color) : color_(color) {}
+
   wuffs_base__pixel_format SelectPixfmt(const wuffs_base__image_config&) override {
     return wuffs_base__make_pixel_format(color_ ? WUFFS_BASE__PIXEL_FORMAT__BGR
                                                  : WUFFS_BASE__PIXEL_FORMAT__Y);
+  }
+
+  // Refuse the pixel buffer before allocating it when the geometry is zero, over
+  // the dimension/pixel caps, or would need more than the byte budget (4 bytes
+  // per pixel is the worst case for the formats we request).
+  AllocPixbufResult AllocPixbuf(const wuffs_base__image_config& image_config,
+                                bool allow_uninitialized) override {
+    const uint64_t w = image_config.pixcfg.width();
+    const uint64_t h = image_config.pixcfg.height();
+    if (w == 0 || h == 0 || w > kMaxDim || h > kMaxDim || w * h > kMaxImagePixels ||
+        w * h * 4 > kDecodeByteBudget)
+      return AllocPixbufResult("glance: pixel buffer exceeds the decode budget");
+    return wuffs_aux::DecodeImageCallbacks::AllocPixbuf(image_config, allow_uninitialized);
+  }
+
+  // Refuse a work buffer that cannot be satisfied within the budget. For PNG the
+  // required size is small, so the default (max_incl) stays well under it.
+  AllocWorkbufResult AllocWorkbuf(wuffs_base__range_ii_u64 len_range,
+                                  bool allow_uninitialized) override {
+    if (len_range.min_incl > kDecodeByteBudget)
+      return AllocWorkbufResult("glance: work buffer exceeds the decode budget");
+    return wuffs_aux::DecodeImageCallbacks::AllocWorkbuf(len_range, allow_uninitialized);
   }
 
  private:
@@ -75,7 +104,7 @@ cv::Mat decode_png_wuffs(const unsigned char* data, std::size_t size, bool color
   // This runs on the untrusted /capture path, so catch and degrade to an empty
   // Mat — exactly as decode_stb() does — rather than let it crash the thread.
   try {
-    PixfmtCallbacks callbacks(color);
+    BudgetedPixfmtCallbacks callbacks(color);
     wuffs_aux::sync_io::MemoryInput input(data, size);
     wuffs_aux::DecodeImageResult res = wuffs_aux::DecodeImage(
         callbacks, input, wuffs_aux::DecodeImageArgQuirks::DefaultValue(),
