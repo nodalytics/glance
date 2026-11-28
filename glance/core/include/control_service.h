@@ -13,6 +13,8 @@
 
 namespace glance {
 
+class TraceLogger;
+
 // The control service: platform screen-grab + synthetic input (milestone M2).
 //
 // It pairs the ScreenshotService's parsing with the platform's Screen/Input
@@ -66,6 +68,15 @@ class ControlService {
   explicit ControlService(TableScraper* scraper);
   ControlService(TableScraper* scraper, std::shared_ptr<control::Backend> backend);
 
+  // Optional trace logging (trace_logger.h, roadmap M5). When a logger is
+  // attached, every capture records a "grab" (+ "state" when the table parsed)
+  // under a fresh cycle, and every injected action records an "action" under
+  // the current cycle — so a run can be inspected/replayed. The route handlers
+  // stay oblivious. Off by default: with no logger, each site is a single
+  // pointer compare and behaves exactly as before. The logger is not owned and
+  // must outlive this service. Pass nullptr to detach.
+  void set_trace_logger(TraceLogger* logger);
+
   // -- capture ---------------------------------------------------------------
   // Platform grabs: parse the grabbed frame and record it as the input-space
   // reference. All return false (with *err) when the platform has no display
@@ -101,9 +112,13 @@ class ControlService {
   void note_parse(bool found, const cv::Point& origin);  // mu_ NOT held
   void to_screen(int& x, int& y) const;  // mu_ HELD
   bool parse_and_note(const cv::Mat& img, bool& table_found);
+  // Record a capture as a new trace cycle ("grab" + "state"); no-op when no
+  // logger is attached. Called after the parse, with mu_ NOT held.
+  void trace_capture(const char* source, int frame_w, int frame_h);
 
   TableScraper* scraper_ = nullptr;
   std::shared_ptr<control::Backend> backend_;
+  TraceLogger* tracer_ = nullptr;  // not owned; nullptr = logging off (zero cost)
 
   mutable std::mutex mu_;
   InputSource src_;
