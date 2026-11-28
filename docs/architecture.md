@@ -195,6 +195,27 @@ stay on the stb single headers (byte-identical luma; stb is also the Wuffs
 fallback). Wuffs compiles into the binary (no new runtime `.so`), taking
 `glance` to ~1791 KB stripped — still far under the 10240 KB (10 MB) budget.
 
+**End-to-end latency (`glance-bench`, #30).** One cycle of operating an app is
+grab → process → API → act. Per-stage medians on the lab (gcc 13, OpenCV 4.6,
+no OCR, X11 under Xvfb; `ss.jpeg` at 1600×899):
+
+| stage | median | notes |
+|---|---|---|
+| grab (X11 `XGetImage`) | 3.0 ms | one window capture |
+| **process (`scrape`)** | **75.8 ms** | anchor + per-slot template match + card vision — the dominant cost |
+| serialize (state → JSON) | 0.003 ms | |
+| act (move + click, XTest) | 0.008 ms | synthetic input is ~free |
+| **live loop (grab+scrape+ser+act)** | **~79 ms** | the autonomous loop (~13 fps) |
+| decode PNG `[POST-path]` | 9.5 ms | uploaded images only — not the live loop |
+| `POST /capture` round-trip | 89 ms | client-visible: decode + scrape + serialize + HTTP |
+| `GET /state` round-trip | 0.07 ms | loopback |
+
+The live loop is dominated by `scrape`, almost all of it template matching (the
+anchor search over the full frame, then the per-slot matches) — not the
+~2 ms/card vision. The figures exclude OCR (absent on the lab); the numeric OCR
+read adds to `scrape` where tesseract is present (CI). `glance-bench` is a build
+target (not a ctest); re-run it after any recognition change and update this.
+
 Rules: no dependency without a measured reason; optional parts stay
 optional; CI fails if the stripped `glance` binary exceeds its budget.
 
