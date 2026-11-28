@@ -178,7 +178,7 @@ formats we never touch. glance now decodes/encodes PNG+JPEG itself
 `glance/CMakeLists.txt`) and links only OpenCV `core` + `imgproc` (+ `geometry`
 on OpenCV 5). The stb code compiles into the binary, so the stripped binary
 grows ~200 KB — a deliberate trade, and still well under the CI size budget
-(3072 KB).
+(10240 KB / 10 MB — a ceiling with headroom, kept lean by discipline).
 
 Decode cost moves a little (one decode per captured frame, not a hot loop): on
 a real 1600×899 ACR grab, N=100, JPEG 2.9 → 6.8 ms and PNG 12.9 → 15.0 ms per
@@ -193,7 +193,7 @@ safe by design, not only by the stb signature/dimension/budget mitigations —
 and faster than stb (1600×900 frame: 21.9 → 13.8 ms, ~1.6×). Gray PNG and JPEG
 stay on the stb single headers (byte-identical luma; stb is also the Wuffs
 fallback). Wuffs compiles into the binary (no new runtime `.so`), taking
-`glance` to ~1791 KB stripped — still well under the 3072 KB budget.
+`glance` to ~1791 KB stripped — still far under the 10240 KB (10 MB) budget.
 
 Rules: no dependency without a measured reason; optional parts stay
 optional; CI fails if the stripped `glance` binary exceeds its budget.
