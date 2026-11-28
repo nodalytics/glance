@@ -327,6 +327,18 @@ target_compile_definitions(glance-acrtest PRIVATE
   GLANCE_ACR_PACKAGE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/packages/acr"
   GLANCE_RESEARCH_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../research")
 
+# End-to-end latency benchmark (#30): per-stage + total grab -> process -> API
+# -> act, in milliseconds. Not a ctest (it prints measurements, not pass/fail);
+# run it on the lab, under Xvfb to exercise grab/act.
+add_executable(glance-bench tools/bench.cpp)
+target_link_libraries(glance-bench PRIVATE glance_core)
+target_compile_definitions(glance-bench PRIVATE
+  GLANCE_ACR_PACKAGE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/packages/acr"
+  GLANCE_RESEARCH_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../research")
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(glance-bench PRIVATE -Wall -Wextra)
+endif()
+
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(glance_core PRIVATE -Wall -Wextra)
   target_compile_options(glance PRIVATE -Wall -Wextra)
