@@ -14,7 +14,15 @@ $ErrorActionPreference = "Stop"
 $src = "\\host.lan\Data"
 $dst = "C:\glance-src"
 Write-Host "[glance] copying source $src -> $dst ..."
-robocopy "$src" "$dst" /MIR /XD .git build "research\windows-docker\storage" /NFL /NDL /NJH /NJS /NP | Out-Null
+# CRITICAL: the VM's own 64G disk (data.img etc.) lives under
+# research\windows-docker\storage ON THIS SHARE. A relative /XD fragment does
+# NOT match the full \\host.lan\Data\... path, so robocopy would copy the disk
+# into C: and fill it. Exclude storage by FULL path, and -- belt and suspenders
+# -- exclude every dockur disk artifact by extension so no image can ever copy.
+robocopy "$src" "$dst" /MIR /XD "$src\.git" "$src\research\windows-docker\storage" build build-wuffs node_modules /XF *.img *.iso *.rom *.vars *.base *.mac *.ver /NFL /NDL /NJH /NJS /NP | Out-Null
+if (Test-Path "$dst\research\windows-docker\storage\data.img") {
+  throw "VM disk image leaked into $dst -- exclusion failed; aborting before C: fills."
+}
 
 Set-Location "$dst"
 
