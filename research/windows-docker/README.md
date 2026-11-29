@@ -70,15 +70,14 @@ job, but on a real desktop.
 
 ### Install the ACR Poker client
 
-```powershell
-powershell -ExecutionPolicy Bypass -File C:\OEM\install-acr.ps1
-```
-
-Downloads the official Windows installer (`acrpoker.eu/download/` →
-`play.acrpoker.eu/installer/SetupACR.exe`; **official source only, never a
-mirror**) and launches it. Finish the wizard — and any account login — in the
-noVNC viewer; then glance can grab the ACR window (`POST /grab` with the window
-title, or a desktop grab) and read/drive it.
+`oem/install.bat` already pre-downloaded the official installer to the Desktop
+(`SetupACR.exe`). Double-click it in the noVNC viewer — or run
+`C:\OEM\install-acr.ps1` to re-download + launch — then finish the wizard and
+account login (both are manual GUI steps; playing needs a real account). The
+source is **official only** (`acrpoker.eu/download/` →
+`play.acrpoker.eu/installer/SetupACR.exe`, never a mirror). glance can then grab
+the ACR window (`POST /grab` with the window title, or a desktop grab) and
+read/drive it.
 
 ## Files
 

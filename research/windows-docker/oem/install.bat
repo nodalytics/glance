@@ -9,6 +9,13 @@
 ::
 :: It does NOT build glance — that is build-glance.ps1 (run it after this
 :: finishes). We copy build-glance.ps1 next to this file so it is on C:\OEM.
+::
+:: It also pre-downloads the official ACR Poker client to the Public Desktop so
+:: it is ready to run; finishing its wizard + account login is a manual GUI step
+:: in the noVNC viewer (see install-acr.ps1 / the README).
+
+echo [glance] pre-downloading the official ACR Poker client to the Desktop...
+powershell -NoProfile -ExecutionPolicy Bypass -Command "try { [Net.ServicePointManager]::SecurityProtocol=3072; Invoke-WebRequest 'https://play.acrpoker.eu/installer/SetupACR.exe' -OutFile 'C:\Users\Public\Desktop\SetupACR.exe' -UseBasicParsing; Write-Host '[acr] SetupACR.exe downloaded to the Desktop' } catch { Write-Warning ('[acr] download failed: ' + $_) }"
 
 echo [glance] installing Chocolatey...
 powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol=3072; iex ((New-Object System.Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))"
