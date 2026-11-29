@@ -222,8 +222,26 @@ std::optional<TableState> TableScraper::scrape(const cv::Mat& screenshot) {
   table_found_ = false;
   if (screenshot.empty() || anchor_template_.empty()) return std::nullopt;
 
-  auto anchor = find_template(screenshot, anchor_template_, anchor_threshold_);
-  if (!anchor) return std::nullopt;
+  // Locate the table anchor. A full-frame matchTemplate is the dominant
+  // per-frame cost, but the window rarely moves between frames: try a small
+  // window around the last known anchor first (the fast path), and fall back to
+  // the full-frame search only on a miss or the first frame. This cuts the
+  // live-loop latency sharply (glance-bench, #34) while staying exact — a moved
+  // or first-seen window just takes the full search.
+  std::optional<MatchResult> anchor;
+  if (cached_anchor_) {
+    constexpr int kPad = 48;  // tolerate small frame-to-frame window drift
+    const int ax = cached_anchor_->x, ay = cached_anchor_->y;
+    anchor = find_template_in_area(screenshot, anchor_template_, anchor_threshold_, ax - kPad,
+                                   ay - kPad, ax + anchor_template_.cols + kPad,
+                                   ay + anchor_template_.rows + kPad);
+  }
+  if (!anchor) anchor = find_template(screenshot, anchor_template_, anchor_threshold_);
+  if (!anchor) {
+    cached_anchor_.reset();
+    return std::nullopt;
+  }
+  cached_anchor_ = anchor->location;
   table_origin_ = anchor->location;
   if (table_origin_.x + crop_w_ > screenshot.cols || table_origin_.y + crop_h_ > screenshot.rows)
     return std::nullopt;
