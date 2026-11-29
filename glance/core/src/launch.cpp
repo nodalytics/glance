@@ -39,7 +39,8 @@ bool spawn_detached(const std::string& path, std::string& err) {
   if (pid == 0) {
     setsid();
 #  if defined(__APPLE__)
-    execlp("open", "open", path.c_str(), static_cast<char*>(nullptr));
+    // "--" stops `open` treating a path that starts with '-' as a flag.
+    execlp("open", "open", "--", path.c_str(), static_cast<char*>(nullptr));
 #  else
     execlp(path.c_str(), path.c_str(), static_cast<char*>(nullptr));
 #  endif

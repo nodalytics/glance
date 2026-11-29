@@ -29,6 +29,7 @@
 #include "app_server.h"
 #include "control.h"
 #include "flow.h"
+#include "launch.h"
 #include "packages.h"
 
 #ifndef GLANCE_VERSION
@@ -242,6 +243,21 @@ int cmd_client(const std::string& cmd, const Args& a) {
   return usage();
 }
 
+// Split "a,b,c" into a set (empty entries dropped). Used for the flow
+// allowlists (--allow-secret, --allow-launch).
+std::set<std::string> csv_set(const std::string& csv) {
+  std::set<std::string> out;
+  size_t i = 0;
+  while (i < csv.size()) {
+    const size_t j = csv.find(',', i);
+    std::string s = csv.substr(i, j == std::string::npos ? std::string::npos : j - i);
+    if (!s.empty()) out.insert(std::move(s));
+    if (j == std::string::npos) break;
+    i = j + 1;
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- flow
 //
 // Run a popup-robust flow (flow.h) with glance's own control backend — the
@@ -253,13 +269,14 @@ int cmd_client(const std::string& cmd, const Args& a) {
 int cmd_flow(const Args& a) {
   if (a.pos.empty() || a.flag("help")) {
     std::fprintf(stderr,
-                 "usage: glance flow PACKAGE[:FLOW] | FLOW.json [TEMPLATE-DIR]\n"
-                 "                   [--threshold T] [--allow-secret NAME[,NAME...]]\n"
+                 "usage: glance flow PACKAGE[:FLOW] | FLOW.json [TEMPLATE-DIR] [--threshold T]\n"
+                 "                   [--allow-secret NAME[,NAME...]] [--allow-launch PATH[,PATH...]]\n"
                  "  Runs a popup-robust, template-anchored flow with the control backend.\n"
                  "  PACKAGE[:FLOW] resolves a flow shipped in a package (e.g. acr, acr:login);\n"
                  "  FLOW.json runs a flow file directly. Templates load from the flow's folder\n"
-                 "  (or TEMPLATE-DIR). A {\"type_secret\":\"NAME\"} step reads NAME from the\n"
-                 "  environment, but ONLY if NAME is approved with --allow-secret.\n");
+                 "  (or TEMPLATE-DIR). A flow is untrusted: a {\"type_secret\":\"NAME\"} step reads\n"
+                 "  an env var only if NAME is in --allow-secret, and a {\"launch\":\"PATH\"} step\n"
+                 "  runs an executable only if PATH is in --allow-launch.\n");
     return 2;
   }
   // The flow is either a file on disk or a package spec (acr / acr:login).
@@ -295,53 +312,56 @@ int cmd_flow(const Args& a) {
   const std::string tdir =
       a.pos.size() >= 2 ? a.pos[1] : std::filesystem::path(flow_file).parent_path().string();
 
-  // A flow is untrusted content (packages install from arbitrary sources), so a
-  // {"type_secret":"NAME"} step may only read an environment variable the user
-  // explicitly allowed with --allow-secret NAME[,NAME...]. We show every secret
-  // the flow requests and refuse to run if any is not on the allowlist.
-  std::set<std::string> allowed;
-  {
-    const std::string csv = a.get("allow-secret");
-    size_t i = 0;
-    while (i < csv.size()) {
-      const size_t j = csv.find(',', i);
-      const std::string name = csv.substr(i, j == std::string::npos ? std::string::npos : j - i);
-      if (!name.empty()) allowed.insert(name);
-      if (j == std::string::npos) break;
-      i = j + 1;
-    }
-  }
-  std::set<std::string> requested;
-  for (const auto& step : steps)
-    if (step.is_object() && step.contains("type_secret") && step["type_secret"].is_string())
-      requested.insert(step["type_secret"].get<std::string>());
-  if (!requested.empty()) {
-    std::fprintf(stderr, "glance flow: this flow requests secrets:\n");
+  // A flow is untrusted content (packages install from arbitrary sources). Two
+  // of its steps touch the host directly, so each is gated by an explicit
+  // allowlist, the flow's requests are shown, and the run is refused if any
+  // request is not approved:
+  //   {"type_secret":"NAME"}  reads an env var -> --allow-secret NAME[,NAME...]
+  //   {"launch":"PATH"}       runs an executable -> --allow-launch PATH[,PATH...]
+  const std::set<std::string> allowed_secret = csv_set(a.get("allow-secret"));
+  const std::set<std::string> allowed_launch = csv_set(a.get("allow-launch"));
+
+  auto gate = [&steps](const char* key, const std::set<std::string>& allowed, const char* noun,
+                       const char* flag) -> bool {
+    std::set<std::string> requested;
+    for (const auto& step : steps)
+      if (step.is_object() && step.contains(key) && step[key].is_string())
+        requested.insert(step[key].get<std::string>());
+    if (requested.empty()) return true;
+    std::fprintf(stderr, "glance flow: this flow %s:\n", noun);
     bool blocked = false;
-    for (const auto& name : requested) {
-      const bool ok = allowed.count(name) > 0;
-      std::fprintf(stderr, "  %s %s\n", ok ? "[allowed]" : "[BLOCKED]", name.c_str());
+    for (const auto& r : requested) {
+      const bool ok = allowed.count(r) > 0;
+      std::fprintf(stderr, "  %s %s\n", ok ? "[allowed]" : "[BLOCKED]", r.c_str());
       if (!ok) blocked = true;
     }
-    if (blocked) {
-      std::fprintf(stderr,
-                   "glance flow: refusing to run — approve each secret the flow may read with "
-                   "--allow-secret NAME[,NAME...]\n");
-      return 1;
-    }
-  }
+    if (blocked)
+      std::fprintf(stderr, "glance flow: refusing to run — approve each with %s\n", flag);
+    return !blocked;
+  };
+  if (!gate("type_secret", allowed_secret, "reads these secrets", "--allow-secret NAME[,NAME...]"))
+    return 1;
+  if (!gate("launch", allowed_launch, "launches these executables", "--allow-launch PATH[,PATH...]"))
+    return 1;
 
   auto backend = glance::control::make_default();
   const double thr = a.flag("threshold") ? std::atof(a.get("threshold").c_str()) : 0.08;
   glance::FlowRunner runner(backend, tdir, thr);
-  runner.set_secret_resolver([&allowed](const std::string& name, bool& found) {
-    if (allowed.count(name) == 0) {  // defense in depth: never read a non-allowed env var
+  runner.set_secret_resolver([&allowed_secret](const std::string& name, bool& found) {
+    if (allowed_secret.count(name) == 0) {  // defense in depth: never read a non-allowed env var
       found = false;
       return std::string();
     }
     const char* v = std::getenv(name.c_str());
     found = (v != nullptr);
     return found ? std::string(v) : std::string();
+  });
+  runner.set_launcher([&allowed_launch](const std::string& path, std::string& err) {
+    if (allowed_launch.count(path) == 0) {  // defense in depth: never run a non-allowed path
+      err = "launch not allowed: " + path;
+      return false;
+    }
+    return glance::spawn_detached(path, err);
   });
 
   const auto results = runner.run(steps);
