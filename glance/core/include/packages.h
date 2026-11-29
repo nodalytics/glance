@@ -20,11 +20,15 @@
 //              "url": "https://www.acrpoker.eu/",
 //              "window_title": "ACR" },
 //     "mappings": { "6max": "mappings/6max.json" },  // name -> mapping file
-//     "default_mapping": "6max"            // optional when only one mapping
+//     "default_mapping": "6max",           // optional when only one mapping
+//     "flows": { "login": "flows/login.json" },  // name -> control-flow file (optional)
+//     "default_flow": "login"              // optional when only one flow
 //   }
 //
-// Mapping files are ordinary table mappings (core/include/mapping.h), with
-// paths relative to the mapping file. Search path, first hit wins:
+// Mapping files are ordinary table mappings (core/include/mapping.h); flow files
+// are control flows (core/include/flow.h) whose templates live beside them. All
+// paths are relative to their file and must stay inside the package. Search path,
+// first hit wins:
 //   1. $GLANCE_PACKAGES_PATH (':'-separated; ';' on Windows)
 //   2. the user package dir (user_package_dir(): `glance pkg install` target)
 //   3. the built-in packages shipped with glance (GLANCE_BUILTIN_PACKAGES_DIR)
@@ -45,10 +49,14 @@ struct Package {
   std::string app_name, app_url, window_title;
   std::vector<std::pair<std::string, std::string>> mappings;  // name -> abs path
   std::string default_mapping;
+  std::vector<std::pair<std::string, std::string>> flows;  // name -> abs path (optional)
+  std::string default_flow;
   std::string dir;     // absolute package directory
   std::string source;  // "builtin" | "user" | "env"
   // Absolute path of a mapping by name ("" = default). nullopt if unknown.
   std::optional<std::string> mapping_path(const std::string& name = "") const;
+  // Absolute path of a flow by name ("" = default). nullopt if unknown / none.
+  std::optional<std::string> flow_path(const std::string& name = "") const;
   nlohmann::json to_json() const;
 };
 
@@ -73,6 +81,10 @@ std::optional<Package> find_package(const std::string& name);
 
 // "acr" or "acr:6max" -> mapping file path. Sets err on failure.
 std::optional<std::string> resolve_mapping(const std::string& spec, std::string& err);
+
+// "acr" or "acr:login" -> flow file path (the flow's templates live beside it).
+// Sets err on failure (unknown package, unknown/absent flow).
+std::optional<std::string> resolve_flow(const std::string& spec, std::string& err);
 
 // Install from a local directory (copied) or a git URL (shallow clone; needs
 // `git` on PATH) into user_package_dir()/<name>. `force` replaces an

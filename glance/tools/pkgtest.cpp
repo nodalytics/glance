@@ -121,6 +121,37 @@ int main() {
   nlohmann::json j = pk::find_package("acr")->to_json();
   CHECK(j["name"] == "acr" && j["mappings"].size() == 1, "package JSON");
 
+  std::printf("flows (in-package):\n");
+  // A package can carry flows (name -> a JSON file inside the package), like mappings.
+  write(base / "src" / "withflow" / "flows" / "login.json", R"([{"wait_ms":10}])");
+  write(base / "src" / "withflow" / "maps" / "main.json",
+        R"({"name":"t","crop":{"x":10,"y":10},"topleft":"a.png"})");
+  write(base / "src" / "withflow" / "glance-package.json",
+        R"({"name":"withflow","version":"1","mappings":{"main":"maps/main.json"},)"
+        R"("flows":{"login":"flows/login.json"}})");
+  auto wf = pk::load_package((base / "src" / "withflow").string(), err);
+  CHECK(wf.has_value(), "a package with a flows field loads");
+  if (wf) {
+    auto fp = wf->flow_path("login");
+    CHECK(fp.has_value() && fs::exists(*fp), "flow_path resolves a named flow to an existing file");
+    CHECK(wf->flow_path().has_value(), "the single flow is the default flow");
+  }
+  // Flows are OPTIONAL: the built-in acr package has none today and still loads.
+  CHECK(pk::find_package("acr").has_value(), "a package with no flows still loads (acr)");
+  // A flow file outside the package is rejected (same containment rule as mappings).
+  write(base / "src" / "flowescape" / "glance-package.json",
+        R"({"name":"flowescape","version":"1","mappings":{"main":"glance-package.json"},)"
+        R"("flows":{"x":"../withflow/flows/login.json"}})");
+  CHECK(!pk::load_package((base / "src" / "flowescape").string(), err),
+        "a flow outside the package is rejected");
+  // resolve_flow("name:flow") works once the package is installed.
+  auto wfi = pk::install_package((base / "src" / "withflow").string(), false, err);
+  CHECK(wfi.has_value(), "install the withflow package");
+  auto rf = pk::resolve_flow("withflow:login", err);
+  CHECK(rf && fs::exists(*rf), "resolve_flow(withflow:login) to an existing file");
+  CHECK(pk::resolve_flow("withflow", err).has_value(), "resolve_flow(withflow) uses the default flow");
+  CHECK(!pk::resolve_flow("withflow:nope", err), "unknown flow rejected");
+
   std::error_code ec;
   fs::remove_all(base, ec);
   std::printf(failures ? "pkgtest: FAIL (%d)\n" : "pkgtest: PASS\n", failures);

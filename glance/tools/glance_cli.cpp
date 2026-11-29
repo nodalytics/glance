@@ -15,9 +15,11 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -25,6 +27,9 @@
 #include <nlohmann/json.hpp>
 
 #include "app_server.h"
+#include "control.h"
+#include "flow.h"
+#include "launch.h"
 #include "packages.h"
 
 #ifndef GLANCE_VERSION
@@ -74,6 +79,7 @@ int usage(int code = 2) {
                "glance %s — screen-reading + control engine\n\n"
                "usage:\n"
                "  glance serve [--package SPEC | --mapping FILE] [--host H] [--port N]\n"
+               "  glance flow FLOW.json [TEMPLATE-DIR] [--threshold T]   run a popup-robust control flow\n"
                "  glance pkg list [--json]        installed packages (built-in + user + $GLANCE_PACKAGES_PATH)\n"
                "  glance pkg info NAME\n"
                "  glance pkg install DIR|GIT-URL [--force]\n"
@@ -237,6 +243,140 @@ int cmd_client(const std::string& cmd, const Args& a) {
   return usage();
 }
 
+// Split "a,b,c" into a set (empty entries dropped). Used for the flow
+// allowlists (--allow-secret, --allow-launch).
+std::set<std::string> csv_set(const std::string& csv) {
+  std::set<std::string> out;
+  size_t i = 0;
+  while (i < csv.size()) {
+    const size_t j = csv.find(',', i);
+    std::string s = csv.substr(i, j == std::string::npos ? std::string::npos : j - i);
+    if (!s.empty()) out.insert(std::move(s));
+    if (j == std::string::npos) break;
+    i = j + 1;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- flow
+//
+// Run a popup-robust flow (flow.h) with glance's own control backend — the
+// north-star "glance operates the app" path. The flow is a JSON array of steps;
+// templates are loaded from TEMPLATE-DIR (default: the flow file's directory).
+// {"type_secret":"NAME"} reads NAME from the environment, so credentials are
+// injected at run time and never live in the flow file. This is local input
+// injection (not a client command), so it lives here rather than over HTTP.
+int cmd_flow(const Args& a) {
+  if (a.pos.empty() || a.flag("help")) {
+    std::fprintf(stderr,
+                 "usage: glance flow PACKAGE[:FLOW] | FLOW.json [TEMPLATE-DIR] [--threshold T]\n"
+                 "                   [--allow-secret NAME[,NAME...]] [--allow-launch PATH[,PATH...]]\n"
+                 "  Runs a popup-robust, template-anchored flow with the control backend.\n"
+                 "  PACKAGE[:FLOW] resolves a flow shipped in a package (e.g. acr, acr:login);\n"
+                 "  FLOW.json runs a flow file directly. Templates load from the flow's folder\n"
+                 "  (or TEMPLATE-DIR). A flow is untrusted: a {\"type_secret\":\"NAME\"} step reads\n"
+                 "  an env var only if NAME is in --allow-secret, and a {\"launch\":\"PATH\"} step\n"
+                 "  runs an executable only if PATH is in --allow-launch.\n");
+    return 2;
+  }
+  // The flow is either a file on disk or a package spec (acr / acr:login).
+  std::string flow_file;
+  if (std::filesystem::is_regular_file(a.pos[0])) {
+    flow_file = a.pos[0];
+  } else {
+    std::string rerr;
+    auto rf = pk::resolve_flow(a.pos[0], rerr);
+    if (!rf) {
+      std::fprintf(stderr, "glance flow: '%s' is neither a file nor a package flow (%s)\n",
+                   a.pos[0].c_str(), rerr.c_str());
+      return 1;
+    }
+    flow_file = *rf;
+  }
+  std::string body;
+  if (!read_file(flow_file, body)) {
+    std::fprintf(stderr, "glance flow: cannot read %s\n", flow_file.c_str());
+    return 1;
+  }
+  nlohmann::json steps;
+  try {
+    steps = nlohmann::json::parse(body);
+  } catch (const std::exception& e) {
+    std::fprintf(stderr, "glance flow: %s is not valid JSON: %s\n", flow_file.c_str(), e.what());
+    return 1;
+  }
+  if (!steps.is_array()) {
+    std::fprintf(stderr, "glance flow: %s must be a JSON array of steps\n", flow_file.c_str());
+    return 1;
+  }
+  const std::string tdir =
+      a.pos.size() >= 2 ? a.pos[1] : std::filesystem::path(flow_file).parent_path().string();
+
+  // A flow is untrusted content (packages install from arbitrary sources). Two
+  // of its steps touch the host directly, so each is gated by an explicit
+  // allowlist, the flow's requests are shown, and the run is refused if any
+  // request is not approved:
+  //   {"type_secret":"NAME"}  reads an env var -> --allow-secret NAME[,NAME...]
+  //   {"launch":"PATH"}       runs an executable -> --allow-launch PATH[,PATH...]
+  const std::set<std::string> allowed_secret = csv_set(a.get("allow-secret"));
+  const std::set<std::string> allowed_launch = csv_set(a.get("allow-launch"));
+
+  auto gate = [&steps](const char* key, const std::set<std::string>& allowed, const char* noun,
+                       const char* flag) -> bool {
+    std::set<std::string> requested;
+    for (const auto& step : steps)
+      if (step.is_object() && step.contains(key) && step[key].is_string())
+        requested.insert(step[key].get<std::string>());
+    if (requested.empty()) return true;
+    std::fprintf(stderr, "glance flow: this flow %s:\n", noun);
+    bool blocked = false;
+    for (const auto& r : requested) {
+      const bool ok = allowed.count(r) > 0;
+      std::fprintf(stderr, "  %s %s\n", ok ? "[allowed]" : "[BLOCKED]", r.c_str());
+      if (!ok) blocked = true;
+    }
+    if (blocked)
+      std::fprintf(stderr, "glance flow: refusing to run — approve each with %s\n", flag);
+    return !blocked;
+  };
+  if (!gate("type_secret", allowed_secret, "reads these secrets", "--allow-secret NAME[,NAME...]"))
+    return 1;
+  if (!gate("launch", allowed_launch, "launches these executables", "--allow-launch PATH[,PATH...]"))
+    return 1;
+
+  auto backend = glance::control::make_default();
+  const double thr = a.flag("threshold") ? std::atof(a.get("threshold").c_str()) : 0.08;
+  glance::FlowRunner runner(backend, tdir, thr);
+  runner.set_secret_resolver([&allowed_secret](const std::string& name, bool& found) {
+    if (allowed_secret.count(name) == 0) {  // defense in depth: never read a non-allowed env var
+      found = false;
+      return std::string();
+    }
+    const char* v = std::getenv(name.c_str());
+    found = (v != nullptr);
+    return found ? std::string(v) : std::string();
+  });
+  runner.set_launcher([&allowed_launch](const std::string& path, std::string& err) {
+    if (allowed_launch.count(path) == 0) {  // defense in depth: never run a non-allowed path
+      err = "launch not allowed: " + path;
+      return false;
+    }
+    return glance::spawn_detached(path, err);
+  });
+
+  const auto results = runner.run(steps);
+  nlohmann::json out = nlohmann::json::array();
+  bool all_ok = true;
+  for (const auto& r : results) {
+    out.push_back({{"request", r.request}, {"ok", r.ok}, {"error", r.error}, {"detail", r.detail}});
+    if (!r.ok) all_ok = false;
+  }
+  std::printf("%s\n", out.dump(2).c_str());
+  std::fprintf(stderr, "glance flow: backend=%s steps=%zu %s\n", backend.name.c_str(), results.size(),
+               all_ok ? "all ok" : "SOME FAILED");
+  return all_ok ? 0 : 1;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -249,6 +389,7 @@ int main(int argc, char** argv) {
     return 0;
   }
   if (cmd == "serve") return cmd_serve(a);
+  if (cmd == "flow") return cmd_flow(a);
   if (cmd == "pkg") return cmd_pkg(a);
   if (cmd == "health" || cmd == "info" || cmd == "state" || cmd == "packages" || cmd == "capture" ||
       cmd == "read-card")

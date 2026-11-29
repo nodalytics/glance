@@ -1,0 +1,23 @@
+[
+  {"launch": "C:\\ACR Poker\\ACRPoker.exe"},
+  {"wait_for": {"template": "welcome.png", "timeout_ms": 90000, "poll_ms": 1000}},
+  {"wait_ms": 1200},
+  {"click": {"x": 1023, "y": 370}},
+  {"wait_ms": 500},
+  {"type_secret": "ACR_EMAIL"},
+  {"wait_ms": 500},
+  {"key": "Tab"},
+  {"wait_ms": 500},
+  {"type_secret": "ACR_PASSWORD"},
+  {"wait_ms": 500},
+  {"click": {"template": "login_button.png"}},
+  {"wait_for": {"template": "lobby_anchor.png", "timeout_ms": 45000, "poll_ms": 1000}},
+  {"wait_ms": 2500},
+  {"dismiss": {"template": "promo_close.png"}},
+  {"wait_ms": 1000},
+  {"click": {"template": "cash_games_tab.png"}},
+  {"wait_for": {"template": "cash_list_anchor.png", "timeout_ms": 15000, "poll_ms": 500}},
+  {"wait_ms": 1200},
+  {"click": {"template": "eye.png"}},
+  {"wait_for": {"template": "table_anchor.png", "timeout_ms": 20000, "poll_ms": 500}}
+]
