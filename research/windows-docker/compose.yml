@@ -1,0 +1,54 @@
+# A real Windows VM in Docker for building and testing glance on Windows —
+# the Windows half of issue #23 (validate the control backend on real hardware).
+#
+# Uses dockur/windows (https://github.com/dockur/windows): Windows running under
+# QEMU/KVM inside a container. Needs /dev/kvm and (on a cloud host) nested
+# virtualization. Windows Server 2022 is chosen to match GitHub's
+# windows-latest runner, so results line up with CI's windows (msvc) job.
+#
+# Prerequisites on the host (all confirmed on the lab, Nov 2026):
+#   - /dev/kvm present; CPU virt (vmx/svm) with nested virt on
+#   - Docker with the current user in the docker group (or sudo)
+#   - ~40 GB free disk for the VM
+#
+# Usage (from research/windows-docker/):
+#   docker compose up -d           # first boot downloads + installs Windows
+#   # watch the install at  http://<host>:8006  (noVNC web viewer)
+#   # oem/install.bat runs once after install and lays down the build toolchain
+#   # then, over RDP or the web viewer, run:  C:\OEM\build-glance.ps1
+#   docker compose down            # stop (the disk persists in ./storage)
+#
+# The repo is shared into Windows as \\host.lan\Data (read-only build source).
+
+name: glance-winvm
+
+services:
+  windows:
+    image: dockurr/windows
+    container_name: glance-winvm
+    stop_grace_period: 2m
+    restart: "no"
+    environment:
+      VERSION: "2022"        # Windows Server 2022 == GitHub windows-latest
+      USERNAME: "glance"
+      PASSWORD: "glance"
+      RAM_SIZE: "8G"
+      CPU_CORES: "6"
+      DISK_SIZE: "48G"
+      # Keep the toolchain install deterministic; en-US like the CI runner.
+      LANGUAGE: "English"
+      REGION: "en-US"
+      KEYBOARD: "en-US"
+    devices:
+      - /dev/kvm
+      - /dev/net/tun
+    cap_add:
+      - NET_ADMIN
+    ports:
+      - "8006:8006"          # noVNC web viewer — watch the install / use the desktop
+      - "3389:3389/tcp"      # RDP
+      - "3389:3389/udp"
+    volumes:
+      - ./storage:/storage   # the VM's virtual disk (persists across restarts)
+      - ./oem:/oem           # install.bat + build-glance.ps1 run/placed post-install
+      - ../../:/data          # the repo, shared into Windows as \\host.lan\Data
