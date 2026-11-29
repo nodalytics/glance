@@ -322,6 +322,17 @@ if(HAS_X11)
   endif()
 endif()
 
+# Win32 control-backend integration test (#23): drives the real make_win32()
+# backend against a live window (grab, locate_window, click, type). grab is
+# strict; synthetic input is best-effort and self-skips without an interactive
+# desktop, so it is a safe ctest. Built + registered only where the Win32
+# backend is (HAS_WIN32) — CI's windows job and the dockur Windows VM run it.
+if(HAS_WIN32)
+  add_executable(glance-win32-itest tools/win32_itest.cpp)
+  target_link_libraries(glance-win32-itest PRIVATE glance_core)
+  add_test(NAME win32itest COMMAND glance-win32-itest)
+endif()
+
 add_executable(glance-cardvision tools/cardvision.cpp)
 target_link_libraries(glance-cardvision PRIVATE glance_core)
 
