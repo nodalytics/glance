@@ -29,6 +29,12 @@ option(GLANCE_MACOS "build the macOS screen/input backend (CoreGraphics, Apple o
 # core/src/image_io_wuffs.cpp and tools/decodebench.cpp.
 option(GLANCE_WUFFS "decode colour PNG with Google Wuffs (memory-safe, faster) instead of stb" ON)
 
+# #41 (toward dropping OpenCV): use glance's own TM_SQDIFF_NORMED (match_own.cpp)
+# in template_match instead of cv::matchTemplate. OFF by default (OpenCV stays the
+# path) until proven on the card-vision gates and fast enough; matchtest always
+# verifies our result against OpenCV's regardless of this switch.
+option(GLANCE_OWN_MATCH "use glance's own TM_SQDIFF_NORMED instead of cv::matchTemplate (#41)" OFF)
+
 include(FetchContent)
 # Single-header deps, pinned to kestrel's known-good json build
 FetchContent_Declare(json URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
@@ -178,6 +184,7 @@ add_library(glance_core
   core/src/mapping.cpp
   core/src/image_io.cpp
   core/src/template_match.cpp
+  core/src/match_own.cpp
   core/src/card_vision.cpp
   core/src/card_detector.cpp
   core/src/preprocessing.cpp
@@ -224,6 +231,10 @@ if(GLANCE_WUFFS)
   target_sources(glance_core PRIVATE core/src/image_io_wuffs.cpp)
   target_include_directories(glance_core SYSTEM PRIVATE ${wuffs_SOURCE_DIR})
   target_compile_definitions(glance_core PUBLIC GLANCE_WUFFS=1)
+endif()
+# #41: select glance's own TM_SQDIFF_NORMED (match_own.cpp) in template_match.cpp.
+if(GLANCE_OWN_MATCH)
+  target_compile_definitions(glance_core PRIVATE GLANCE_OWN_MATCH=1)
 endif()
 if(HAS_OCR)
   string(REPLACE "\"" "\\\"" TESSERACT_BIN_ESCAPED "${TESSERACT_BIN_PATH}")
@@ -425,6 +436,16 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(glance-verifytest PRIVATE -Wall -Wextra)
 endif()
 add_test(NAME verifytest COMMAND glance-verifytest)
+
+# matchtest (tools/matchtest.cpp): our own TM_SQDIFF_NORMED (#41) vs OpenCV's
+# cv::matchTemplate — same scores within float precision + same best location.
+# Always built; it is the proof our sqdiff_normed can replace cv::matchTemplate.
+add_executable(glance-matchtest tools/matchtest.cpp)
+target_link_libraries(glance-matchtest PRIVATE glance_core)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(glance-matchtest PRIVATE -Wall -Wextra)
+endif()
+add_test(NAME matchtest COMMAND glance-matchtest)
 
 # Closed-loop test (tools/actverifytest.cpp): ControlService::act_and_verify
 # over the null backend (degraded) and end to end over a fake screen replaying

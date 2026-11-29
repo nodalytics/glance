@@ -34,4 +34,18 @@ bool has_template_in_area(const cv::Mat& image, const cv::Mat& template_img, dou
 // rule).
 int count_template_hits(const cv::Mat& image, const cv::Mat& template_img, double threshold);
 
+// Our own TM_SQDIFF_NORMED — the one matchTemplate method glance uses — as the
+// first step toward dropping OpenCV (#41: OpenCV core drags in LAPACK+gfortran
+// glance never calls). Result is CV_32F of size
+// (image.cols-tmpl.cols+1) x (image.rows-tmpl.rows+1), identical to
+// cv::matchTemplate(image, tmpl, result, cv::TM_SQDIFF_NORMED) within float
+// precision. Inputs must be the same type, CV_8U, 1 or 3 channels (what glance
+// grabs/templates are). Empty Mat on a size/type it cannot handle.
+//
+//   R(x,y) = Σ(T - I)² / sqrt(ΣT² · ΣI²)   over the template window and channels
+//
+// Selected in template_match.cpp when GLANCE_OWN_MATCH is defined; cv::matchTemplate
+// stays the default until this is proven on the card-vision gates and fast enough.
+cv::Mat sqdiff_normed(const cv::Mat& image, const cv::Mat& tmpl);
+
 }  // namespace glance
