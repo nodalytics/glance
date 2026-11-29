@@ -11,5 +11,9 @@
   "mappings": {
     "6max": "mappings/6max.json"
   },
-  "default_mapping": "6max"
+  "default_mapping": "6max",
+  "flows": {
+    "login": "flows/login-to-lobby.json"
+  },
+  "default_flow": "login"
 }
