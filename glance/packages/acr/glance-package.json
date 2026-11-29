@@ -13,7 +13,7 @@
   },
   "default_mapping": "6max",
   "flows": {
-    "login": "flows/login-to-lobby.json"
+    "table": "flows/login-to-table.json"
   },
-  "default_flow": "login"
+  "default_flow": "table"
 }
