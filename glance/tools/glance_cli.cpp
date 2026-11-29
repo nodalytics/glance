@@ -252,29 +252,45 @@ int cmd_client(const std::string& cmd, const Args& a) {
 int cmd_flow(const Args& a) {
   if (a.pos.empty() || a.flag("help")) {
     std::fprintf(stderr,
-                 "usage: glance flow FLOW.json [TEMPLATE-DIR] [--threshold T]\n"
+                 "usage: glance flow PACKAGE[:FLOW] | FLOW.json [TEMPLATE-DIR] [--threshold T]\n"
                  "  Runs a popup-robust, template-anchored flow with the control backend.\n"
-                 "  {\"type_secret\":\"NAME\"} reads NAME from the environment.\n");
+                 "  PACKAGE[:FLOW] resolves a flow shipped in a package (e.g. acr, acr:login);\n"
+                 "  FLOW.json runs a flow file directly. Templates load from the flow's folder\n"
+                 "  (or TEMPLATE-DIR). {\"type_secret\":\"NAME\"} reads NAME from the environment.\n");
     return 2;
   }
+  // The flow is either a file on disk or a package spec (acr / acr:login).
+  std::string flow_file;
+  if (std::filesystem::is_regular_file(a.pos[0])) {
+    flow_file = a.pos[0];
+  } else {
+    std::string rerr;
+    auto rf = pk::resolve_flow(a.pos[0], rerr);
+    if (!rf) {
+      std::fprintf(stderr, "glance flow: '%s' is neither a file nor a package flow (%s)\n",
+                   a.pos[0].c_str(), rerr.c_str());
+      return 1;
+    }
+    flow_file = *rf;
+  }
   std::string body;
-  if (!read_file(a.pos[0], body)) {
-    std::fprintf(stderr, "glance flow: cannot read %s\n", a.pos[0].c_str());
+  if (!read_file(flow_file, body)) {
+    std::fprintf(stderr, "glance flow: cannot read %s\n", flow_file.c_str());
     return 1;
   }
   nlohmann::json steps;
   try {
     steps = nlohmann::json::parse(body);
   } catch (const std::exception& e) {
-    std::fprintf(stderr, "glance flow: %s is not valid JSON: %s\n", a.pos[0].c_str(), e.what());
+    std::fprintf(stderr, "glance flow: %s is not valid JSON: %s\n", flow_file.c_str(), e.what());
     return 1;
   }
   if (!steps.is_array()) {
-    std::fprintf(stderr, "glance flow: %s must be a JSON array of steps\n", a.pos[0].c_str());
+    std::fprintf(stderr, "glance flow: %s must be a JSON array of steps\n", flow_file.c_str());
     return 1;
   }
   const std::string tdir =
-      a.pos.size() >= 2 ? a.pos[1] : std::filesystem::path(a.pos[0]).parent_path().string();
+      a.pos.size() >= 2 ? a.pos[1] : std::filesystem::path(flow_file).parent_path().string();
 
   auto backend = glance::control::make_default();
   const double thr = a.flag("threshold") ? std::atof(a.get("threshold").c_str()) : 0.08;

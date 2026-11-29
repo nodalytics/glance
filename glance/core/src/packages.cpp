@@ -107,6 +107,14 @@ std::optional<std::string> Package::mapping_path(const std::string& name) const 
   return std::nullopt;
 }
 
+std::optional<std::string> Package::flow_path(const std::string& name) const {
+  if (flows.empty()) return std::nullopt;
+  const std::string want = name.empty() ? default_flow : name;
+  for (const auto& [n, p] : flows)
+    if (n == want) return p;
+  return std::nullopt;
+}
+
 nlohmann::json Package::to_json() const {
   nlohmann::json j;
   j["name"] = name;
@@ -122,6 +130,12 @@ nlohmann::json Package::to_json() const {
   for (const auto& [n, p] : mappings) maps.push_back(n);
   j["mappings"] = maps;
   j["default_mapping"] = default_mapping;
+  if (!flows.empty()) {
+    nlohmann::json fl = nlohmann::json::array();
+    for (const auto& [n, fp] : flows) fl.push_back(n);
+    j["flows"] = fl;
+    j["default_flow"] = default_flow;
+  }
   j["source"] = source;
   j["dir"] = dir;
   return j;
@@ -208,6 +222,39 @@ std::optional<Package> load_package(const std::string& dir_in, std::string& err)
   if (!p.mapping_path()) {
     err = manifest.string() + ": default_mapping '" + p.default_mapping + "' is not in mappings";
     return std::nullopt;
+  }
+
+  // Optional "flows": name -> a JSON control-flow file inside the package (flow.h),
+  // with its templates beside it. Same containment rule as mappings.
+  if (j.contains("flows")) {
+    if (!j["flows"].is_object()) {
+      err = manifest.string() + ": \"flows\" must be an object name -> file";
+      return std::nullopt;
+    }
+    for (auto it = j["flows"].begin(); it != j["flows"].end(); ++it) {
+      if (!it.value().is_string()) {
+        err = manifest.string() + ": flows." + it.key() + " must be a path string";
+        return std::nullopt;
+      }
+      const fs::path rel = it.value().get<std::string>();
+      const fs::path abs = fs::weakly_canonical(dir / rel, ec);
+      const std::string base = fs::weakly_canonical(dir, ec).string();
+      if (rel.is_absolute() || abs.string().rfind(base, 0) != 0) {
+        err = manifest.string() + ": flows." + it.key() + " must be a path inside the package";
+        return std::nullopt;
+      }
+      if (!fs::is_regular_file(abs, ec)) {
+        err = manifest.string() + ": flows." + it.key() + " -> missing file " + abs.string();
+        return std::nullopt;
+      }
+      p.flows.emplace_back(it.key(), abs.string());
+    }
+    p.default_flow = str_field(j, "default_flow");
+    if (p.default_flow.empty() && p.flows.size() == 1) p.default_flow = p.flows[0].first;
+    if (!p.default_flow.empty() && !p.flow_path()) {
+      err = manifest.string() + ": default_flow '" + p.default_flow + "' is not in flows";
+      return std::nullopt;
+    }
   }
   return p;
 }
@@ -297,6 +344,23 @@ std::optional<std::string> resolve_mapping(const std::string& spec, std::string&
   auto path = p->mapping_path(mapping);
   if (!path) {
     err = "package '" + name + "' has no mapping '" + mapping + "'";
+    return std::nullopt;
+  }
+  return path;
+}
+
+std::optional<std::string> resolve_flow(const std::string& spec, std::string& err) {
+  const size_t colon = spec.find(':');
+  const std::string name = spec.substr(0, colon);
+  const std::string flow = colon == std::string::npos ? "" : spec.substr(colon + 1);
+  auto p = find_package(name);
+  if (!p) {
+    err = "no installed package named '" + name + "' (see `glance pkg list`)";
+    return std::nullopt;
+  }
+  auto path = p->flow_path(flow);
+  if (!path) {
+    err = "package '" + name + "' has no flow '" + flow + "'";
     return std::nullopt;
   }
   return path;
