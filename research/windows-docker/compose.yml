@@ -1,0 +1,59 @@
+# A real Windows 11 desktop VM in Docker for building/testing glance on Windows
+# AND running the real ACR Poker client against it — the Windows half of issue
+# #23 (validate the control backend on real hardware) and an end-to-end rig for
+# the north star (grab + read + drive a live ACR window).
+#
+# Uses dockur/windows (https://github.com/dockur/windows): Windows under
+# QEMU/KVM inside a container. Needs /dev/kvm and (on a cloud host) nested
+# virtualization. Windows 11 (a desktop Windows) is used — Server editions are
+# a poor host for a consumer poker client and for realistic desktop testing.
+#
+# Prerequisites on the host (all confirmed on the lab, Nov 2026):
+#   - /dev/kvm present; CPU virt (vmx/svm) with nested virt on
+#   - Docker with the current user in the docker group (or sudo)
+#   - ~40 GB free disk for the VM
+#
+# Usage (from research/windows-docker/):
+#   echo "WINVM_PASSWORD=$(openssl rand -hex 12)" > .env   # a strong password, once
+#   docker compose up -d           # first boot downloads + installs Windows 11
+#   # ports are bound to loopback; reach the viewer over an SSH tunnel to the host:
+#   #   ssh -L 8006:127.0.0.1:8006 -L 3389:127.0.0.1:3389 <host>
+#   # then open  http://127.0.0.1:8006  (noVNC) or RDP to 127.0.0.1:3389
+#   docker compose down            # stop (the disk persists in ./storage)
+#
+# The repo is shared into Windows READ-ONLY as \\host.lan\Data.
+
+name: glance-winvm
+
+services:
+  windows:
+    image: dockurr/windows
+    container_name: glance-winvm
+    stop_grace_period: 2m
+    restart: "no"
+    environment:
+      VERSION: "11"          # Windows 11 (desktop) — what ACR Poker targets
+      USERNAME: "glance"
+      # No committed password. Put a strong one in a .env file (gitignored):
+      #   WINVM_PASSWORD=...   — compose refuses to start until it is set.
+      PASSWORD: "${WINVM_PASSWORD:?set WINVM_PASSWORD (e.g. in a .env file) before 'docker compose up'}"
+      RAM_SIZE: "8G"
+      CPU_CORES: "6"
+      DISK_SIZE: "64G"
+      LANGUAGE: "English"
+      REGION: "en-US"
+      KEYBOARD: "en-US"
+    devices:
+      - /dev/kvm
+      - /dev/net/tun
+    cap_add:
+      - NET_ADMIN
+    # Loopback only — never exposed on the network. Tunnel in over SSH.
+    ports:
+      - "127.0.0.1:8006:8006"      # noVNC web viewer
+      - "127.0.0.1:3389:3389/tcp"  # RDP
+      - "127.0.0.1:3389:3389/udp"
+    volumes:
+      - ./storage:/storage   # the VM's virtual disk (persists across restarts)
+      - ./oem:/oem           # install.bat + scripts run/placed post-install
+      - ../../:/data:ro       # the repo (READ-ONLY), shared as \\host.lan\Data
