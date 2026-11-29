@@ -201,20 +201,24 @@ no OCR, X11 under Xvfb; `ss.jpeg` at 1600×899):
 
 | stage | median | notes |
 |---|---|---|
-| grab (X11 `XGetImage`) | 3.0 ms | one window capture |
-| **process (`scrape`)** | **75.8 ms** | anchor + per-slot template match + card vision — the dominant cost |
+| grab (X11 `XGetImage`) | 2.5 ms | one window capture |
+| **process (`scrape`)** | **15.2 ms** | per-slot template match + card vision (anchor cached, #34) |
 | serialize (state → JSON) | 0.003 ms | |
 | act (move + click, XTest) | 0.008 ms | synthetic input is ~free |
-| **live loop (grab+scrape+ser+act)** | **~79 ms** | the autonomous loop (~13 fps) |
-| decode PNG `[POST-path]` | 9.5 ms | uploaded images only — not the live loop |
-| `POST /capture` round-trip | 89 ms | client-visible: decode + scrape + serialize + HTTP |
-| `GET /state` round-trip | 0.07 ms | loopback |
+| **live loop (grab+scrape+ser+act)** | **17.7 ms** | the autonomous loop (~57 fps) |
+| decode PNG `[POST-path]` | 9.3 ms | uploaded images only — not the live loop |
+| `POST /capture` round-trip | 28.5 ms | client-visible: decode + scrape + serialize + HTTP |
+| `GET /state` round-trip | 0.05 ms | loopback |
 
-The live loop is dominated by `scrape`, almost all of it template matching (the
-anchor search over the full frame, then the per-slot matches) — not the
-~2 ms/card vision. The figures exclude OCR (absent on the lab); the numeric OCR
-read adds to `scrape` where tesseract is present (CI). `glance-bench` is a build
-target (not a ctest); re-run it after any recognition change and update this.
+`scrape` was ~76 ms until #34: the anchor's full-frame `matchTemplate` dominated.
+The window rarely moves between frames, so the scraper now caches the last
+anchor and searches a small window around it first, falling back to a full-frame
+match only on a miss or the first frame — ~5× faster (76 → 15 ms) with no
+accuracy change (the ACR board still reads template-free and every card-vision
+gate is green). What remains is the per-slot matches + card vision. The figures
+exclude OCR (absent on the lab); the numeric OCR read adds to `scrape` where
+tesseract is present (CI). `glance-bench` is a build target (not a ctest);
+re-run it after any recognition change and update this.
 
 Rules: no dependency without a measured reason; optional parts stay
 optional; CI fails if the stripped `glance` binary exceeds its budget.

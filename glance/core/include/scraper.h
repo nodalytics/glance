@@ -110,6 +110,9 @@ class TableScraper {
 
   bool table_found_ = false;
   cv::Point table_origin_{0, 0};
+  // Last found anchor top-left; the next scrape searches a small window around
+  // it first (fast path) before a full-frame match. nullopt = no cache yet.
+  std::optional<cv::Point> cached_anchor_;
   TableMapping mapping_;
   std::optional<TableState> last_state_;
   std::string error_;
