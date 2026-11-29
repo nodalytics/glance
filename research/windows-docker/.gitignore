@@ -1,2 +1,4 @@
 # The VM's virtual disk (created on first `docker compose up`); never commit it.
 storage/
+# The password file for WINVM_PASSWORD — never commit secrets.
+.env
