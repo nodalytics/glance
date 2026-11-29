@@ -30,6 +30,7 @@ namespace glance {
 //   {"key": "Return"}                                          one named key press
 //   {"type": "literal text"}                                   type a literal string
 //   {"type_secret": "ACR_PASSWORD"}                            type a runtime secret (never stored)
+//   {"launch": "C:/App/App.exe"}                               start an application (from startup)
 //
 // Templates are loaded from `template_dir` (a package's flow-template folder).
 // Grabs are whole-desktop (screen-absolute), matching the maximized-client case.
@@ -47,11 +48,15 @@ class FlowRunner {
   using SecretResolver = std::function<std::string(const std::string& name, bool& found)>;
   // Injected so tests don't actually block; default is a real sleep.
   using Sleeper = std::function<void(int ms)>;
+  // Starts an application (the {"launch":"path"} step). Default spawns a
+  // detached process (launch.h); injected in tests so nothing is really started.
+  using Launcher = std::function<bool(const std::string& path, std::string& err)>;
 
   FlowRunner(control::Backend backend, std::string template_dir, double default_threshold = 0.08);
 
   void set_secret_resolver(SecretResolver r);
   void set_sleeper(Sleeper s);
+  void set_launcher(Launcher l);
 
   std::vector<FlowStepResult> run(const nlohmann::json& steps);
 
@@ -61,6 +66,7 @@ class FlowRunner {
   double default_threshold_;
   SecretResolver secrets_;
   Sleeper sleeper_;
+  Launcher launcher_;
 };
 
 }  // namespace glance

@@ -298,6 +298,37 @@ int main() {
           "clicked the raw coordinate (640,400)");
   }
 
+  // --- launch: start an application via the injected launcher -----------------
+  std::printf("flowtest: launch invokes the launcher with the path\n");
+  {
+    Fakes f;
+    f.screen->frames = {cv::Mat(10, 10, CV_8UC3, cv::Scalar(0, 0, 0))};
+    FlowRunner runner(f.backend(), dir.string());
+    std::vector<std::string> launched;
+    runner.set_launcher([&](const std::string& path, std::string&) {
+      launched.push_back(path);
+      return true;
+    });
+    auto results = runner.run(
+        nlohmann::json::array({nlohmann::json{{"launch", "C:/ACR Poker/ACRPoker.exe"}}}));
+    CHECK(results.size() == 1 && results[0].ok, "the launch step ran ok");
+    CHECK(launched.size() == 1 && launched[0] == "C:/ACR Poker/ACRPoker.exe",
+          "launched the given path");
+  }
+
+  std::printf("flowtest: launch fails when the launcher reports failure\n");
+  {
+    Fakes f;
+    f.screen->frames = {cv::Mat(10, 10, CV_8UC3, cv::Scalar(0, 0, 0))};
+    FlowRunner runner(f.backend(), dir.string());
+    runner.set_launcher([](const std::string&, std::string& err) {
+      err = "could not start";
+      return false;
+    });
+    auto results = runner.run(nlohmann::json::array({nlohmann::json{{"launch", "nope"}}}));
+    CHECK(results.size() == 1 && !results[0].ok, "the launch step fails when the launcher fails");
+  }
+
   fs::remove_all(dir);
   std::printf(failures ? "flowtest: FAIL (%d)\n" : "flowtest: PASS\n", failures);
   return failures ? 1 : 0;

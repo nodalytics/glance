@@ -191,6 +191,7 @@ add_library(glance_core
   core/src/control.cpp
   core/src/control_service.cpp
   core/src/flow.cpp
+  core/src/launch.cpp
   core/src/trace_logger.cpp
   core/src/slumbot_action.cpp
   core/src/screen_x11.cpp

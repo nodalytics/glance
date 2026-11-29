@@ -19,6 +19,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -252,11 +253,13 @@ int cmd_client(const std::string& cmd, const Args& a) {
 int cmd_flow(const Args& a) {
   if (a.pos.empty() || a.flag("help")) {
     std::fprintf(stderr,
-                 "usage: glance flow PACKAGE[:FLOW] | FLOW.json [TEMPLATE-DIR] [--threshold T]\n"
+                 "usage: glance flow PACKAGE[:FLOW] | FLOW.json [TEMPLATE-DIR]\n"
+                 "                   [--threshold T] [--allow-secret NAME[,NAME...]]\n"
                  "  Runs a popup-robust, template-anchored flow with the control backend.\n"
                  "  PACKAGE[:FLOW] resolves a flow shipped in a package (e.g. acr, acr:login);\n"
                  "  FLOW.json runs a flow file directly. Templates load from the flow's folder\n"
-                 "  (or TEMPLATE-DIR). {\"type_secret\":\"NAME\"} reads NAME from the environment.\n");
+                 "  (or TEMPLATE-DIR). A {\"type_secret\":\"NAME\"} step reads NAME from the\n"
+                 "  environment, but ONLY if NAME is approved with --allow-secret.\n");
     return 2;
   }
   // The flow is either a file on disk or a package spec (acr / acr:login).
@@ -292,10 +295,50 @@ int cmd_flow(const Args& a) {
   const std::string tdir =
       a.pos.size() >= 2 ? a.pos[1] : std::filesystem::path(flow_file).parent_path().string();
 
+  // A flow is untrusted content (packages install from arbitrary sources), so a
+  // {"type_secret":"NAME"} step may only read an environment variable the user
+  // explicitly allowed with --allow-secret NAME[,NAME...]. We show every secret
+  // the flow requests and refuse to run if any is not on the allowlist.
+  std::set<std::string> allowed;
+  {
+    const std::string csv = a.get("allow-secret");
+    size_t i = 0;
+    while (i < csv.size()) {
+      const size_t j = csv.find(',', i);
+      const std::string name = csv.substr(i, j == std::string::npos ? std::string::npos : j - i);
+      if (!name.empty()) allowed.insert(name);
+      if (j == std::string::npos) break;
+      i = j + 1;
+    }
+  }
+  std::set<std::string> requested;
+  for (const auto& step : steps)
+    if (step.is_object() && step.contains("type_secret") && step["type_secret"].is_string())
+      requested.insert(step["type_secret"].get<std::string>());
+  if (!requested.empty()) {
+    std::fprintf(stderr, "glance flow: this flow requests secrets:\n");
+    bool blocked = false;
+    for (const auto& name : requested) {
+      const bool ok = allowed.count(name) > 0;
+      std::fprintf(stderr, "  %s %s\n", ok ? "[allowed]" : "[BLOCKED]", name.c_str());
+      if (!ok) blocked = true;
+    }
+    if (blocked) {
+      std::fprintf(stderr,
+                   "glance flow: refusing to run — approve each secret the flow may read with "
+                   "--allow-secret NAME[,NAME...]\n");
+      return 1;
+    }
+  }
+
   auto backend = glance::control::make_default();
   const double thr = a.flag("threshold") ? std::atof(a.get("threshold").c_str()) : 0.08;
   glance::FlowRunner runner(backend, tdir, thr);
-  runner.set_secret_resolver([](const std::string& name, bool& found) {
+  runner.set_secret_resolver([&allowed](const std::string& name, bool& found) {
+    if (allowed.count(name) == 0) {  // defense in depth: never read a non-allowed env var
+      found = false;
+      return std::string();
+    }
     const char* v = std::getenv(name.c_str());
     found = (v != nullptr);
     return found ? std::string(v) : std::string();

@@ -8,6 +8,7 @@
 
 #include <opencv2/core.hpp>
 
+#include "launch.h"
 #include "template_match.h"
 
 namespace glance {
@@ -67,10 +68,12 @@ FlowRunner::FlowRunner(control::Backend backend, std::string template_dir, doubl
   sleeper_ = [](int ms) {
     if (ms > 0) std::this_thread::sleep_for(std::chrono::milliseconds(ms));
   };
+  launcher_ = [](const std::string& path, std::string& err) { return spawn_detached(path, err); };
 }
 
 void FlowRunner::set_secret_resolver(SecretResolver r) { secrets_ = std::move(r); }
 void FlowRunner::set_sleeper(Sleeper s) { sleeper_ = std::move(s); }
+void FlowRunner::set_launcher(Launcher l) { launcher_ = std::move(l); }
 
 std::vector<FlowStepResult> FlowRunner::run(const nlohmann::json& steps) {
   std::vector<FlowStepResult> out;
@@ -190,6 +193,16 @@ std::vector<FlowStepResult> FlowRunner::run(const nlohmann::json& steps) {
           r.ok = ok;
           if (!ok) r.error = "type failed (no input backend?)";
         }
+      }
+    } else if (step.contains("launch")) {
+      if (step["launch"].is_string()) {
+        std::string e;
+        const bool ok = launcher_ && launcher_(step["launch"].get<std::string>(), e);
+        r.ok = ok;
+        if (!ok) r.error = e.empty() ? "launch failed (no launcher)" : e;
+      } else {
+        r.ok = false;
+        r.error = "\"launch\" must be a string path";
       }
     } else {
       r.ok = false;
