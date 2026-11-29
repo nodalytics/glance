@@ -190,6 +190,7 @@ add_library(glance_core
   core/src/state_validation.cpp
   core/src/control.cpp
   core/src/control_service.cpp
+  core/src/flow.cpp
   core/src/trace_logger.cpp
   core/src/slumbot_action.cpp
   core/src/screen_x11.cpp
@@ -426,6 +427,16 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(glance-actverifytest PRIVATE -Wall -Wextra)
 endif()
 add_test(NAME actverifytest COMMAND glance-actverifytest)
+
+# FlowRunner test (tools/flowtest.cpp): the popup-robust, template-anchored flow
+# over a fake screen (synthetic frames) + a recording input. Pure logic — no
+# display, no tesseract, no real sleeping — so it runs everywhere.
+add_executable(glance-flowtest tools/flowtest.cpp)
+target_link_libraries(glance-flowtest PRIVATE glance_core)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(glance-flowtest PRIVATE -Wall -Wextra)
+endif()
+add_test(NAME flowtest COMMAND glance-flowtest)
 
 # Card-vision accuracy gates on the research prototype's labelled datasets
 # (research/test_assets/validation, committed next to glance/). Templates live
