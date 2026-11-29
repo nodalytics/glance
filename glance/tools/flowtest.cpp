@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <memory>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -111,7 +112,9 @@ int main() {
   using glance::FlowRunner;
 
   // A temp dir to hold the flow's template PNGs (as a package's flow folder would).
-  fs::path dir = fs::temp_directory_path() / fs::path("glance-flowtest-" + std::to_string(::getpid()));
+  // Portable unique name (no POSIX getpid, which Apple clang rejects here).
+  std::mt19937_64 rng{std::random_device{}()};
+  fs::path dir = fs::temp_directory_path() / fs::path("glance-flowtest-" + std::to_string(rng()));
   fs::create_directories(dir);
 
   // --- dismiss present: clicks the overlay close-template at its centre -------
