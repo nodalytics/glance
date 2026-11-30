@@ -13,6 +13,18 @@ cv::Mat load_template(const std::string& path) {
   return load_image(path, /*color=*/true);
 }
 
+// The one matchTemplate method glance uses (TM_SQDIFF_NORMED). GLANCE_OWN_MATCH
+// (#41) swaps OpenCV's for our own (match_own.cpp), verified equal by matchtest.
+static cv::Mat match_sqdiff_normed(const cv::Mat& image, const cv::Mat& tmpl) {
+#ifdef GLANCE_OWN_MATCH
+  return sqdiff_normed(image, tmpl);
+#else
+  cv::Mat result;
+  cv::matchTemplate(image, tmpl, result, cv::TM_SQDIFF_NORMED);
+  return result;
+#endif
+}
+
 // Clamp a search-area rect into the image bounds. Returns false when the
 // rect is empty after clamping.
 static bool clamp_area(const cv::Mat& image, int& x1, int& y1, int& x2, int& y2) {
@@ -32,8 +44,7 @@ std::optional<MatchResult> find_template(const cv::Mat& image, const cv::Mat& te
     tmpl.convertTo(tmpl, image.type());
   }
 
-  cv::Mat result;
-  cv::matchTemplate(image, tmpl, result, cv::TM_SQDIFF_NORMED);
+  cv::Mat result = match_sqdiff_normed(image, tmpl);
 
   double min_val;
   cv::Point min_loc;
@@ -70,8 +81,7 @@ int count_template_hits(const cv::Mat& image, const cv::Mat& template_img, doubl
     if (tmpl.channels() != image.channels()) return 0;
     tmpl.convertTo(tmpl, image.type());
   }
-  cv::Mat result;
-  cv::matchTemplate(image, tmpl, result, cv::TM_SQDIFF_NORMED);
+  cv::Mat result = match_sqdiff_normed(image, tmpl);
   cv::Mat good;
   cv::compare(result, cv::Scalar(threshold), good, cv::CMP_LE);
   return cv::countNonZero(good);
