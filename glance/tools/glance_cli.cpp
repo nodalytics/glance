@@ -13,6 +13,7 @@
 // injection (/click, /key, ...) is deliberately not exposed here: that is the
 // Qt admin app's job (or plain HTTP for integrations).
 
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -21,6 +22,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <httplib.h>
@@ -28,9 +30,12 @@
 
 #include "app_server.h"
 #include "control.h"
+#include "control_service.h"
 #include "flow.h"
 #include "launch.h"
 #include "packages.h"
+#include "scraper.h"
+#include "watch.h"
 
 #ifndef GLANCE_VERSION
 #define GLANCE_VERSION "0.0.0"
@@ -377,6 +382,79 @@ int cmd_flow(const Args& a) {
   return all_ok ? 0 : 1;
 }
 
+// ---------------------------------------------------------------- watch
+//
+// Auto-detect tables: the human drives the app (lobby, buy-in, opening a table);
+// glance polls for the mapping's window and, the moment a poker table is on
+// screen, locks on and reports the parsed state — then the /act API or a play
+// flow takes over. Local (drives the backend directly), like `flow`. Prints one
+// JSON event per line: table_opened / table_updated / table_closed.
+int cmd_watch(const Args& a) {
+  if (a.flag("help")) {
+    std::fprintf(stderr,
+                 "usage: glance watch [PACKAGE | --mapping FILE] [--window TITLE]\n"
+                 "                    [--poll-ms MS] [--max-polls N]\n"
+                 "  Watches for the mapping's table window and reports table_opened/\n"
+                 "  _updated/_closed, one JSON object per line. The human drives the\n"
+                 "  lobby; glance picks up at the table. N=0 (default) runs until killed.\n");
+    return 2;
+  }
+  std::string mapping_path = a.get("mapping");
+  std::string spec = a.get("package");
+  if (!a.pos.empty() && spec.empty() && mapping_path.empty()) spec = a.pos[0];
+  if (spec.empty() && mapping_path.empty()) spec = "acr";  // the default package
+  if (!spec.empty() && !mapping_path.empty()) {
+    std::fprintf(stderr, "glance watch: give a package or --mapping, not both\n");
+    return 2;
+  }
+  if (!spec.empty()) {
+    std::string err;
+    auto path = pk::resolve_mapping(spec, err);
+    if (!path) {
+      std::fprintf(stderr, "glance watch: %s\n", err.c_str());
+      return 1;
+    }
+    mapping_path = *path;
+  }
+  glance::TableScraper scraper;
+  if (!scraper.load_mapping(mapping_path)) {
+    std::fprintf(stderr, "glance watch: failed to load mapping %s: %s\n", mapping_path.c_str(),
+                 scraper.error().c_str());
+    return 1;
+  }
+  glance::ControlService control(&scraper);
+  std::string title = a.get("window");
+  if (title.empty()) title = scraper.mapping().window_title();
+  const int poll_ms = a.flag("poll-ms") ? std::atoi(a.get("poll-ms").c_str()) : 500;
+  const int max_polls = a.flag("max-polls") ? std::atoi(a.get("max-polls").c_str()) : 0;
+
+  auto grab = [&](nlohmann::json& out) -> bool {
+    bool found = false;
+    std::string err;
+    const bool ok = title.empty() ? control.grab_desktop(found, &err)
+                                   : control.grab_window(title, found, &err);
+    if (!ok || !found) return false;
+    if (const glance::TableState* st = scraper.last_state()) out = glance::to_json(*st);
+    return true;
+  };
+  auto emit = [](const glance::WatchEvent& e) {
+    nlohmann::json j;
+    j["event"] = e.kind == glance::WatchEvent::Kind::kOpened    ? "table_opened"
+                 : e.kind == glance::WatchEvent::Kind::kUpdated ? "table_updated"
+                                                               : "table_closed";
+    if (!e.state.is_null()) j["state"] = e.state;
+    std::printf("%s\n", j.dump().c_str());
+    std::fflush(stdout);
+  };
+  auto sleep = [](int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); };
+
+  std::fprintf(stderr, "glance watch: backend=%s window='%s' poll=%dms — waiting for a table...\n",
+               control.backend_name().c_str(), title.c_str(), poll_ms);
+  glance::TableWatcher watcher(grab, emit, sleep);
+  watcher.run(poll_ms, max_polls);
+  return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -390,6 +468,7 @@ int main(int argc, char** argv) {
   }
   if (cmd == "serve") return cmd_serve(a);
   if (cmd == "flow") return cmd_flow(a);
+  if (cmd == "watch") return cmd_watch(a);
   if (cmd == "pkg") return cmd_pkg(a);
   if (cmd == "health" || cmd == "info" || cmd == "state" || cmd == "packages" || cmd == "capture" ||
       cmd == "read-card")
