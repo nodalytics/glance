@@ -198,6 +198,7 @@ add_library(glance_core
   core/src/control.cpp
   core/src/control_service.cpp
   core/src/flow.cpp
+  core/src/watch.cpp
   core/src/launch.cpp
   core/src/trace_logger.cpp
   core/src/slumbot_action.cpp
@@ -470,6 +471,15 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(glance-flowtest PRIVATE -Wall -Wextra)
 endif()
 add_test(NAME flowtest COMMAND glance-flowtest)
+
+# watchtest (tools/watchtest.cpp): the auto-detect TableWatcher transition logic
+# (glance watch) over a scripted grabber + injected sleeper — no live screen.
+add_executable(glance-watchtest tools/watchtest.cpp)
+target_link_libraries(glance-watchtest PRIVATE glance_core)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(glance-watchtest PRIVATE -Wall -Wextra)
+endif()
+add_test(NAME watchtest COMMAND glance-watchtest)
 
 # Card-vision accuracy gates on the research prototype's labelled datasets
 # (research/test_assets/validation, committed next to glance/). Templates live

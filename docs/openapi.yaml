@@ -1,0 +1,452 @@
+openapi: 3.1.0
+info:
+  title: glance control API
+  version: 0.3.0
+  summary: Screen-scrape and control a desktop app over HTTP.
+  description: >
+    glance grabs a window, recognises what is on screen (template-free card
+    vision + optional OCR), and drives the app through generic control
+    primitives (click / key / sequence) with a verify-after-act loop. One app's
+    knowledge lives in a package + mapping (the default is ACR Poker); the API
+    below is app-agnostic. All bodies and responses are JSON unless noted
+    (image uploads are raw bytes; `/frame.png` returns PNG).
+
+    Endpoints are flat paths (never `/api/...`). The server is a local tool with
+    no authentication; do not expose it on an untrusted network.
+servers:
+  - url: http://localhost:8080
+    description: Default local server (host/port set at launch).
+
+tags:
+  - name: discovery
+    description: What this server is and what it last saw.
+  - name: scrape
+    description: Turn a frame into parsed state.
+  - name: control
+    description: Drive the app — click, key, sequences, act-and-verify.
+  - name: slumbot
+    description: Slumbot-mirroring poker plane (a thin convenience over the above).
+
+paths:
+  /health:
+    get:
+      tags: [discovery]
+      summary: Liveness + control-surface state.
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+                  control:
+                    type: object
+                    description: Compiled-in backend and the current input frame, if any.
+                    additionalProperties: true
+
+  /info:
+    get:
+      tags: [discovery]
+      summary: Server identity, build flags, mapping and card-vision config.
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name: { type: string, example: glance }
+                  version: { type: string, example: 0.3.0 }
+                  ocr_available: { type: boolean }
+                  control_backend: { type: string, example: x11, description: "x11 | win32 | macos | none" }
+                  control:
+                    type: object
+                    properties:
+                      backend: { type: string }
+                      endpoints: { type: array, items: { type: string } }
+                  mapping:
+                    type: object
+                    properties:
+                      name: { type: string }
+                      window_title: { type: string }
+                      actions:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            name: { type: string }
+                            target: { type: string }
+                  card_vision:
+                    type: object
+                    additionalProperties: true
+
+  /state:
+    get:
+      tags: [discovery]
+      summary: The last successfully parsed state.
+      responses:
+        "200":
+          description: Parsed state.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TableState" }
+        "404":
+          description: No state yet — POST a frame to /capture or call /grab.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /packages:
+    get:
+      tags: [discovery]
+      summary: Installed packages and the active one (read-only).
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  active: { type: [string, "null"] }
+                  packages: { type: array, items: { type: object, additionalProperties: true } }
+                  problems: { type: array, items: { type: string } }
+
+  /frame.png:
+    get:
+      tags: [discovery]
+      summary: The last frame POSTed to /capture (kept even on a parse miss).
+      responses:
+        "200":
+          description: PNG bytes.
+          content:
+            image/png:
+              schema: { type: string, format: binary }
+        "404":
+          description: No frame yet.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /capture:
+    post:
+      tags: [scrape]
+      summary: Parse a frame the client supplies, and set it as the input-space reference.
+      description: >
+        The body is raw PNG/JPEG bytes of the window. On success the parsed
+        state is returned AND recorded as the reference frame, so subsequent
+        /click coordinates and action clicks are interpreted against it.
+      requestBody:
+        required: true
+        content:
+          image/png: { schema: { type: string, format: binary } }
+          image/jpeg: { schema: { type: string, format: binary } }
+          application/octet-stream: { schema: { type: string, format: binary } }
+      responses:
+        "200":
+          description: Parsed state.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TableState" }
+        "422":
+          description: Could not decode the image, or the table was not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /grab:
+    post:
+      tags: [scrape, control]
+      summary: Server grabs the screen itself, parses it, and sets it as the reference frame.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                region:
+                  type: object
+                  description: Grab a screen rectangle.
+                  properties:
+                    x: { type: integer }
+                    y: { type: integer }
+                    w: { type: integer }
+                    h: { type: integer }
+                title:
+                  type: string
+                  description: Grab the window whose title matches.
+              description: >
+                Omit the body (or send {}) to grab the window named by the
+                mapping's window_title (400 if the mapping has none).
+      responses:
+        "200":
+          description: Grabbed + parsed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  table_found: { type: boolean }
+                  state: { $ref: "#/components/schemas/TableState" }
+        "400":
+          description: Bad body, or no region/title and no mapping window_title.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: Grab failed.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /click:
+    post:
+      tags: [control]
+      summary: One click — a named action, a button/stack target, or a raw point.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [action]
+                  properties:
+                    action:
+                      type: string
+                      description: A mapping action name, or a "button:call" / "stack:3" target.
+                - type: object
+                  required: [click]
+                  properties:
+                    click: { $ref: "#/components/schemas/Point" }
+      responses:
+        "200":
+          description: Clicked.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  x: { type: integer }
+                  y: { type: integer }
+                  kind: { type: string }
+                  action: { type: string }
+        "400": { description: Bad body., content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "422": { description: Target not resolvable., content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /key:
+    post:
+      tags: [control]
+      summary: One key press (X keysym name) or a short typed string.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [key]
+                  properties: { key: { type: string, description: "An X keysym, e.g. Return, Escape, Tab." } }
+                - type: object
+                  required: [type]
+                  properties: { type: { type: string, description: "Printable text to type." } }
+      responses:
+        "200": { description: Done., content: { application/json: { schema: { type: object } } } }
+        "400": { description: Bad body., content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "422": { description: Backend rejected the key., content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /sequence:
+    post:
+      tags: [control]
+      summary: Run a list of steps in order (audited).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items: { $ref: "#/components/schemas/Step" }
+      responses:
+        "200":
+          description: Every step reported.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  steps:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        request: { type: object, additionalProperties: true }
+                        ok: { type: boolean }
+                        error: { type: string }
+                        detail: { type: object, additionalProperties: true }
+        "400": { description: Body is not a JSON array., content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /act_verify:
+    post:
+      tags: [control]
+      summary: Act, re-grab, and verify the effect (act → observe → confirm).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                action: { type: string }
+                click: { $ref: "#/components/schemas/Point" }
+                expect:
+                  type: object
+                  properties:
+                    kind:
+                      type: string
+                      default: changed
+                      enum: [changed, my_turn_ended, field_changed, stage_advanced]
+                    field: { type: string, description: "For kind=field_changed, e.g. pot." }
+              description: Provide exactly one of action / click.
+      responses:
+        "200":
+          description: Acted (and verified if a live re-grab was possible).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  acted: { type: boolean }
+                  recaptured:
+                    type: boolean
+                    description: false means the action landed but there was no live grab to repeat — re-POST the frame to /capture and compare.
+                  verify:
+                    type: object
+                    properties:
+                      satisfied: { type: boolean }
+                      reason: { type: string }
+                      changes: { type: object, additionalProperties: true }
+        "400": { description: Bad body., content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "422": { description: Action could not be performed., content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /recognize-card:
+    post:
+      tags: [scrape]
+      summary: Recognise one card crop with the mapping's card-vision recognizer.
+      requestBody:
+        required: true
+        content:
+          image/png: { schema: { type: string, format: binary } }
+          image/jpeg: { schema: { type: string, format: binary } }
+      responses:
+        "200":
+          description: Recognition result.
+          content: { application/json: { schema: { type: object, additionalProperties: true } } }
+        "400": { description: Empty or undecodable body., content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /login:
+    post:
+      tags: [slumbot]
+      summary: Mint a session token (no real auth — local tool).
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                username: { type: string }
+                password: { type: string }
+              description: Accepted and ignored.
+      responses:
+        "200":
+          description: Token.
+          content: { application/json: { schema: { type: object, properties: { token: { type: string } } } } }
+
+  /new_hand:
+    post:
+      tags: [slumbot]
+      summary: Slumbot-shaped response from the current state.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token: { type: string, description: "Optional only on the very first call (then one is minted)." }
+      responses:
+        "200":
+          description: Slumbot-shaped state.
+          content: { application/json: { schema: { $ref: "#/components/schemas/SlumbotState" } } }
+
+  /act:
+    post:
+      tags: [slumbot]
+      summary: Apply an incremental Slumbot action and inject the matching click.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, incr]
+              properties:
+                token: { type: string }
+                incr:
+                  type: string
+                  description: "Incremental action string (Slumbot encoding, e.g. f=fold, c=call, k=check, b200=bet/raise 200)."
+      responses:
+        "200":
+          description: Updated Slumbot-shaped state.
+          content: { application/json: { schema: { $ref: "#/components/schemas/SlumbotState" } } }
+
+components:
+  schemas:
+    Error:
+      type: object
+      properties:
+        error: { type: string }
+    Point:
+      type: object
+      required: [x, y]
+      properties:
+        x: { type: integer }
+        y: { type: integer }
+        button: { type: integer, default: 1, minimum: 1, maximum: 3 }
+    Step:
+      description: One step for /sequence — exactly one of these shapes.
+      oneOf:
+        - type: object
+          properties: { action: { type: string } }
+        - type: object
+          properties: { click: { $ref: "#/components/schemas/Point" } }
+        - type: object
+          properties: { key: { type: string } }
+        - type: object
+          properties: { type: { type: string } }
+    TableState:
+      type: object
+      description: >
+        Parsed state of the mapped window. Keys depend on the mapping; the
+        common poker fields are below and more may be present.
+      additionalProperties: true
+      properties:
+        table_found: { type: boolean }
+        board:
+          type: array
+          items: { type: string, example: Ah }
+          description: Community cards, e.g. ["Ah","8s","Jh"].
+        game_stage: { type: string, example: Flop, description: "PreFlop | Flop | Turn | River." }
+        pot: { type: [number, string] }
+        my_turn: { type: boolean }
+        seats:
+          type: array
+          items: { type: object, additionalProperties: true }
+    SlumbotState:
+      type: object
+      description: Slumbot-mirroring response shape.
+      additionalProperties: true
+      properties:
+        token: { type: string }
+        board: { type: array, items: { type: string } }
+        action: { type: string }
