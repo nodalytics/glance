@@ -53,12 +53,18 @@ jobs:
           echo "version=$V" >> "$GITHUB_OUTPUT"
           echo "glance version: $V"
 
-      # ---- prebuilt OpenCV (never built from source), per OS ----
-      - name: Install OpenCV (Linux)
+      # ---- OpenCV per OS. macOS/Windows link the prebuilt package (never built
+      # from source). Linux builds a minimal LAPACK-free OpenCV for the release
+      # bundle only (#41) — see the "LAPACK-free OpenCV" steps below; the dev/CI
+      # build still uses the distro package. ----
+      - name: Install build deps (Linux)
         if: runner.os == 'Linux'
+        # No libopencv-dev here: the Linux release builds its own LAPACK-free
+        # OpenCV. X11 dev libs are for the control backend; cmake/g++/curl are
+        # preinstalled on ubuntu runners.
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libopencv-dev libx11-dev libxext-dev libxtst-dev
+          sudo apt-get install -y -qq libx11-dev libxext-dev libxtst-dev
 
       - name: Install OpenCV (macOS)
         if: runner.os == 'macOS'
@@ -81,15 +87,37 @@ jobs:
           "OpenCV_DIR=$($cfg.DirectoryName)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           "OPENCV_BIN=$bin" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
 
-      # ---- configure + build Release, version from the tag ----
-      - name: Configure + build (Linux/macOS)
-        if: runner.os != 'Windows'
+      # ---- Linux release: a minimal LAPACK-free OpenCV + a self-contained bundle
+      # (#41). The ~11 MB liblapack/libblas/libgfortran closure the distro's
+      # opencv_core drags in is dropped; glance calls none of it. The bundle
+      # scripts build glance against it, gate on the full ctest suite (card-vision
+      # accuracy included), and assemble binaries + the OpenCV .so under an $ORIGIN
+      # rpath. The install is cached across runs. ----
+      - name: Cache LAPACK-free OpenCV (Linux)
+        if: runner.os == 'Linux'
+        uses: actions/cache@v4
+        with:
+          path: opencv-nolapack/install
+          key: opencv-nolapack-${{ runner.os }}-${{ hashFiles('packaging/build-opencv-nolapack.sh') }}
+
+      - name: Build LAPACK-free OpenCV + bundle (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          OPENCV_NOLAPACK_PREFIX: ${{ github.workspace }}/opencv-nolapack
+          OUT: ${{ github.workspace }}/stage
+        run: |
+          bash packaging/build-opencv-nolapack.sh
+          bash packaging/bundle-linux.sh "${{ steps.ver.outputs.version }}"
+          echo "ASSET=stage/glance-${{ steps.ver.outputs.version }}-linux-x64.tar.gz" >> "$GITHUB_ENV"
+
+      # ---- macOS: configure + build Release against the prebuilt (Homebrew) OpenCV ----
+      - name: Configure + build (macOS)
+        if: runner.os == 'macOS'
         shell: bash
         run: |
-          EXTRA=""
-          if [ "${{ runner.os }}" = "macOS" ]; then EXTRA="-DCMAKE_PREFIX_PATH=$(brew --prefix)"; fi
           cmake -B glance/build -S glance -DCMAKE_BUILD_TYPE=Release -DGLANCE_APP=OFF \
-            -DGLANCE_VERSION="${{ steps.ver.outputs.version }}" $EXTRA
+            -DGLANCE_VERSION="${{ steps.ver.outputs.version }}" -DCMAKE_PREFIX_PATH="$(brew --prefix)"
           cmake --build glance/build --parallel
 
       - name: Configure + build (Windows)
@@ -99,8 +127,9 @@ jobs:
           cmake --build glance/build --config Release --parallel
 
       # ---- package ----
-      - name: Package (Linux/macOS)
-        if: runner.os != 'Windows'
+      # Linux packages itself in the bundle step above (ASSET already set).
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
         shell: bash
         run: |
           V="${{ steps.ver.outputs.version }}"

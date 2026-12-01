@@ -33,7 +33,11 @@ Colour PNG on the untrusted `/capture` path decodes through Google Wuffs
 construction and ~1.6× faster than stb on a full frame. Gray PNG and JPEG stay
 on the stb single headers (byte-identical luma, and stb is the fallback). Wuffs
 compiles into the binary (no new runtime `.so`), adding ~256 KB — still well
-under the 10 MB (10240 KB) CI ceiling.
+under the 10 MB (10240 KB) CI ceiling. The binary is tiny; the heavier footprint
+is the runtime shared-lib closure, where the distro's OpenCV core drags in
+~11 MB of LAPACK/BLAS/gfortran glance never calls. The **Linux release bundle**
+drops that by building a `WITH_LAPACK=OFF` OpenCV (release-only; the dev build
+keeps the distro package) — see `docs/packaging.md` and #41.
 
 ## Commands
 
