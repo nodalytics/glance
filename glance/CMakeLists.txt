@@ -202,6 +202,7 @@ add_library(glance_core
   core/src/launch.cpp
   core/src/trace_logger.cpp
   core/src/slumbot_action.cpp
+  core/src/act_steps.cpp
   core/src/screen_x11.cpp
   core/src/screen_win.cpp
   core/src/screen_mac.cpp
@@ -480,6 +481,16 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(glance-watchtest PRIVATE -Wall -Wextra)
 endif()
 add_test(NAME watchtest COMMAND glance-watchtest)
+
+# acttest (tools/acttest.cpp): act_steps — translate a poker action (+ raise-to
+# amount) into the /sequence steps glance runs. Pure logic; no display. Proves a
+# sized raise sets the bet field, types the amount, then clicks (Kestrel play).
+add_executable(glance-acttest tools/acttest.cpp)
+target_link_libraries(glance-acttest PRIVATE glance_core)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(glance-acttest PRIVATE -Wall -Wextra)
+endif()
+add_test(NAME acttest COMMAND glance-acttest)
 
 # Card-vision accuracy gates on the research prototype's labelled datasets
 # (research/test_assets/validation, committed next to glance/). Templates live

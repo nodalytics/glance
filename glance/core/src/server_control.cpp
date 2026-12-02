@@ -1,8 +1,10 @@
 #include "server_control.h"
 
+#include <cstddef>
 #include <memory>
 #include <string>
 
+#include "act_steps.h"  // sized-raise translation (Kestrel structured play)
 #include "verify.h"  // ActExpectation (the /act_verify closed loop)
 
 namespace glance {
@@ -281,6 +283,28 @@ void ControlRoutes::install(httplib::Server& srv) {
         expect.kind = ActExpectation::Kind::kChanged;
       }
     }
+    // Optional raise-TO size (Kestrel structured play): for a named raise/bet
+    // with an amount, set the bet box and type the amount before the action
+    // click. act_steps() is the single source of that translation; run every
+    // step except the final action here, then act_and_verify the action itself
+    // so the closed loop still observes the raise. Amount is ignored for coord
+    // clicks and non-sizing actions (act_steps returns a single step).
+    if (!cr.use_coords && j.contains("amount") && j["amount"].is_number()) {
+      const nlohmann::json steps = act_steps(cr.target, j["amount"].get<double>());
+      if (steps.size() > 1) {
+        nlohmann::json pre = nlohmann::json::array();
+        for (std::size_t i = 0; i + 1 < steps.size(); ++i) pre.push_back(steps[i]);
+        for (const auto& r : ctrl_->sequence(pre)) {
+          if (!r.ok) {
+            res.set_content(error_res("sizing the raise failed: " + r.error).dump(),
+                            "application/json");
+            res.status = 422;
+            return;
+          }
+        }
+      }
+    }
+
     ControlService::ActVerify out;
     std::string err;
     if (!ctrl_->act_and_verify(cr, expect, out, &err)) {

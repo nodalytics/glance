@@ -1,0 +1,71 @@
+# glance-table — the STRUCTURED Kestrel connector for glance (2 → MTT).
+#
+# This is the primary connector. Unlike the acpc/Slumbot-shaped `glance.yaml`
+# (heads-up only), the structured codec plays any table of 2–9 players — a 9-max
+# model plays as seats bust or sit empty — so it spans heads-up, 3–9 handed,
+# cash, single-table tournaments and (per-table) MTT. Modeled on Kestrel's
+# `connectors/testplatform.yaml` / `pokerpi.yaml`.
+#
+# Division of labour: glance = eyes+hands (reads the real table, clicks, and
+# abstracts away the lobby/buy-in/popups/verification); Kestrel = the brain.
+# Kestrel polls `state` and answers when it is the bot's turn; glance re-reads the
+# screen fresh on every poll, so table moves (MTT re-seating) are handled by glance.
+#
+# Run (once glance is serving the ACR package and a table is anchored):
+#   glance serve --package acr                 # 127.0.0.1:8000, X11/Win32 backend
+#   kestreld play research/kestrel/glance-table.yaml --hands 100 --out sessions/glance
+#
+# Status by row of Kestrel's support matrix:
+#   heads-up / 3–9 handed / cash / single-table tournament ... play via this file;
+#   MTT ........ per-table play works; full ICM needs the FIELD STATE (players left,
+#               stacks, payout ladder) — which glance can supply from the tournament
+#               lobby/HUD it already abstracts. Those field pointers are wired below
+#               and stay absent until glance's scraper fills them.
+name: glance-table
+game: {variant: nlhe, players: 9, format: tournament}   # 9-max model; plays 2..9 seated
+codec: structured
+
+transport:
+  base_url: http://127.0.0.1:8000/     # glance serve default (ServeOptions.port = 8000)
+  rate_limit_per_s: 0                  # local tool
+  poll_ms: 250                         # scrape is ~15–28 ms; poll a live table a few ×/s
+
+routes:
+  # glance re-grabs + parses the mapping's window on each poll (fresh every hand).
+  state: {method: POST, path: grab}
+  # One move. glance resolves the action name to a mapping button; for a sized
+  # raise/bet it sets the bet box and types the amount first (act_steps, tested by
+  # glance-acttest), then clicks. amount is the raise-TO total in table chips.
+  # Sizing needs a "bet_field" action in the ACR mapping (Increment C, #22 frames);
+  # until that exists a sized raise errors and an unsized raise still clicks.
+  act:   {method: POST, path: act_verify, request: {body: {action: "${action}", amount: "${num:amount}"}}}
+
+flow:
+  start: state       # no "join" on a real table — glance/the human opens it; just poll
+  state: state
+  act: act
+
+# no `session:` — glance's native plane is tokenless.
+
+fields:                          # JSON pointers into glance's /grab reply {table_found, state:{…}}
+  me: {value: 1}                 # the bot is seat 1 (engine index 0) in glance
+  players: {at: /state/seats, items: {id: /index, stack: /stack}}   # seat order + chips
+  button: /state/dealer          # seat holding the button
+  to_act: /state/my_turn         # true when it is the bot's turn (glance acts only then)
+  hole: /state/my_cards          # the bot's hole cards
+  board: /state/board            # community cards
+  pot: /state/pot                # total pot (table chips)
+  # --- tournament / MTT field state: ABSENT until glance scrapes the tournament UI
+  #     it abstracts; wired now so the connector consumes them the moment they appear.
+  sb: /state/sb
+  bb: /state/bb
+  ante: /state/ante              # big-blind ante or per-player
+  payouts: /state/payouts        # prize ladder, first place first (<=9 places Kestrel reads)
+  finished: /state/finished
+  place: /state/place
+  prize: /state/prize
+  error: /error                  # glance returns {"error": …} on a failed grab
+
+answer:                          # how a move is sent in the act route
+  actions: {fold: fold, check: check, call: call, raise: raise, allin: allin}
+  amount: to                     # to: the street total after the raise (table chips); scale 1
