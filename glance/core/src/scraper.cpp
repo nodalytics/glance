@@ -102,6 +102,16 @@ nlohmann::json to_json(const TableState& state) {
   if (state.game_stage) j["stage"] = *state.game_stage;
   if (!state.board.empty()) j["board"] = state.board;
   if (!state.seats.empty() && !state.seats[0].cards.empty()) j["my_cards"] = state.seats[0].cards;
+  // Tournament / MTT context (omitted when unread): feeds Kestrel's structured
+  // connector so a 9-max model plays tournaments and (per table) MTT.
+  if (state.small_blind) j["sb"] = *state.small_blind;
+  if (state.big_blind) j["bb"] = *state.big_blind;
+  if (state.ante) j["ante"] = *state.ante;
+  if (state.players_left) j["players_left"] = *state.players_left;
+  if (!state.payouts.empty()) j["payouts"] = state.payouts;
+  if (state.finished) j["finished"] = *state.finished;
+  if (state.place) j["place"] = *state.place;
+  if (state.prize) j["prize"] = *state.prize;
   // Sanity-check the state before it crosses the wire: impossible recognitions
   // (a card read twice, board gaps, stage/board mismatch, negative amounts)
   // surface here so clients can distrust a broken state.

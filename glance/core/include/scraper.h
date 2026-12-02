@@ -30,6 +30,19 @@ struct TableState {
   std::optional<double> raise_value;
   std::optional<std::string> game_stage;  // PreFlop / Flop / Turn / River
   std::vector<std::string> board;
+
+  // Tournament / MTT context (optional; filled by the scraper when the table or
+  // its HUD shows them, else omitted). These feed Kestrel's structured connector
+  // so a 9-max model can play tournaments and (per table) MTT; blinds + ante size
+  // push/fold and ICM, payouts + place + prize are the prize ladder and finish.
+  std::optional<double> small_blind;
+  std::optional<double> big_blind;
+  std::optional<double> ante;            // big-blind ante or per-player
+  std::optional<int> players_left;       // entrants still in the tournament/field
+  std::vector<double> payouts;           // prize ladder, first place first
+  std::optional<bool> finished;          // the tournament is over for us
+  std::optional<int> place;              // our finishing place
+  std::optional<double> prize;           // our prize
 };
 
 // TableState::to_json serializes the state for the API; empty optionals and
