@@ -5,7 +5,7 @@ Two sibling C++ projects that together play a real desktop poker client hands-of
 | | Role | Does | Does **not** |
 |---|---|---|---|
 | **glance** (this repo) | eyes + hands | reads the screen, clicks; handles the lobby, navigation, buy-ins, popups, device verification, launching | decide how to play |
-| **[Kestrel](../../../kestrel)** | the brain | decides and plays (9-max tournaments + heads-up), logs hands, reports results | read screens or click |
+| **Kestrel** (separate repo) | the brain | decides and plays (9-max tournaments + heads-up), logs hands, reports results | read screens or click |
 
 Kestrel states this outright: *"It has no screen reading and no clicking, so it cannot drive a desktop poker client."* glance is exactly that missing half. Kestrel reaches platforms through **connector files** describing an API; `glance.yaml` here is the connector that makes glance one of those platforms.
 
