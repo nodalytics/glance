@@ -203,6 +203,7 @@ add_library(glance_core
   core/src/trace_logger.cpp
   core/src/slumbot_action.cpp
   core/src/act_steps.cpp
+  core/src/kestrel_provision.cpp
   core/src/screen_x11.cpp
   core/src/screen_win.cpp
   core/src/screen_mac.cpp
@@ -491,6 +492,16 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(glance-acttest PRIVATE -Wall -Wextra)
 endif()
 add_test(NAME acttest COMMAND glance-acttest)
+
+# provisiontest (tools/provisiontest.cpp): KestrelProvisioner — turn table
+# open/close into Kestrel session start/stop over injected transport callables.
+# Pure logic; no network.
+add_executable(glance-provisiontest tools/provisiontest.cpp)
+target_link_libraries(glance-provisiontest PRIVATE glance_core)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(glance-provisiontest PRIVATE -Wall -Wextra)
+endif()
+add_test(NAME provisiontest COMMAND glance-provisiontest)
 
 # statetest (tools/statetest.cpp): TableState -> to_json, including the
 # tournament / MTT fields the Kestrel structured connector reads. Pure

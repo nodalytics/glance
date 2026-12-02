@@ -20,6 +20,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <thread>
@@ -32,6 +33,7 @@
 #include "control.h"
 #include "control_service.h"
 #include "flow.h"
+#include "kestrel_provision.h"
 #include "launch.h"
 #include "packages.h"
 #include "scraper.h"
@@ -394,9 +396,14 @@ int cmd_watch(const Args& a) {
     std::fprintf(stderr,
                  "usage: glance watch [PACKAGE | --mapping FILE] [--window TITLE]\n"
                  "                    [--poll-ms MS] [--max-polls N]\n"
+                 "                    [--kestrel URL --kestrel-token-file F [--connector NAME] [--hands N]]\n"
                  "  Watches for the mapping's table window and reports table_opened/\n"
                  "  _updated/_closed, one JSON object per line. The human drives the\n"
-                 "  lobby; glance picks up at the table. N=0 (default) runs until killed.\n");
+                 "  lobby; glance picks up at the table. N=0 (default) runs until killed.\n"
+                 "  With --kestrel, glance also provisions a Kestrel session when a table\n"
+                 "  opens (POST URL/v1/sessions {connector}) and stops it on close. The\n"
+                 "  token is read from a FILE (never argv); URL must be http:// (local).\n"
+                 "  --connector defaults to 'glance-table'.\n");
     return 2;
   }
   std::string mapping_path = a.get("mapping");
@@ -428,6 +435,64 @@ int cmd_watch(const Args& a) {
   const int poll_ms = a.flag("poll-ms") ? std::atoi(a.get("poll-ms").c_str()) : 500;
   const int max_polls = a.flag("max-polls") ? std::atoi(a.get("max-polls").c_str()) : 0;
 
+  // Optional Kestrel provisioning: start a session when a table opens, stop it
+  // on close (the "glance provisions the table to Kestrel" arrow). The token is
+  // read from a file, never argv; the URL must be http:// (local — glance's
+  // httplib has no TLS). glance + Kestrel on the same ACR machine is the case.
+  std::optional<glance::KestrelProvisioner> provisioner;
+  const std::string kurl = a.get("kestrel");
+  if (!kurl.empty()) {
+    const std::string connector = a.flag("connector") ? a.get("connector") : std::string("glance-table");
+    const int hands = a.flag("hands") ? std::atoi(a.get("hands").c_str()) : 0;
+    std::string token;
+    const std::string token_file = a.get("kestrel-token-file");
+    if (!token_file.empty()) {
+      std::ifstream in(token_file);
+      if (!in) {
+        std::fprintf(stderr, "glance watch: cannot read --kestrel-token-file %s\n", token_file.c_str());
+        return 1;
+      }
+      std::getline(in, token);
+      while (!token.empty() && (token.back() == '\n' || token.back() == '\r' ||
+                                token.back() == ' ' || token.back() == '\t'))
+        token.pop_back();
+    }
+    auto starter = [kurl, token, hands](const std::string& connector_name) -> std::string {
+      httplib::Client cli(kurl.c_str());
+      cli.set_connection_timeout(5, 0);
+      httplib::Headers h;
+      if (!token.empty()) h.emplace("X-Kestrel-Token", token);
+      nlohmann::json body;
+      body["connector"] = connector_name;
+      if (hands > 0) body["hands"] = hands;
+      auto r = cli.Post("/v1/sessions", h, body.dump(), "application/json");
+      if (!r || r->status / 100 != 2) {
+        const std::string why = r ? ("HTTP " + std::to_string(r->status))
+                                  : httplib::to_string(r.error());
+        std::fprintf(stderr, "glance watch: kestrel start_session failed (%s)\n", why.c_str());
+        return std::string();
+      }
+      const auto j = nlohmann::json::parse(r->body, nullptr, /*allow_exceptions=*/false);
+      if (!j.is_discarded()) {
+        for (const char* k : {"table", "id", "session", "session_id"})
+          if (j.contains(k) && j[k].is_number_integer())
+            return std::to_string(j[k].get<long long>());
+      }
+      std::fprintf(stderr, "glance watch: kestrel start_session: no session id in reply\n");
+      return std::string();
+    };
+    auto stopper = [kurl, token](const std::string& id) {
+      httplib::Client cli(kurl.c_str());
+      cli.set_connection_timeout(5, 0);
+      httplib::Headers h;
+      if (!token.empty()) h.emplace("X-Kestrel-Token", token);
+      cli.Delete(("/v1/sessions/" + id).c_str(), h);
+    };
+    provisioner.emplace(connector, starter, stopper);
+    std::fprintf(stderr, "glance watch: provisioning to kestrel %s (connector '%s')\n", kurl.c_str(),
+                 connector.c_str());
+  }
+
   auto grab = [&](nlohmann::json& out) -> bool {
     bool found = false;
     std::string err;
@@ -437,7 +502,7 @@ int cmd_watch(const Args& a) {
     if (const glance::TableState* st = scraper.last_state()) out = glance::to_json(*st);
     return true;
   };
-  auto emit = [](const glance::WatchEvent& e) {
+  auto emit = [&provisioner](const glance::WatchEvent& e) {
     nlohmann::json j;
     j["event"] = e.kind == glance::WatchEvent::Kind::kOpened    ? "table_opened"
                  : e.kind == glance::WatchEvent::Kind::kUpdated ? "table_updated"
@@ -445,6 +510,8 @@ int cmd_watch(const Args& a) {
     if (!e.state.is_null()) j["state"] = e.state;
     std::printf("%s\n", j.dump().c_str());
     std::fflush(stdout);
+    // Provision Kestrel on open / stop on close (no-op unless --kestrel given).
+    if (provisioner) provisioner->on_event(e);
   };
   auto sleep = [](int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); };
 
