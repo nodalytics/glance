@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
+#include <map>
 #include <regex>
 #include <utility>
 
@@ -13,6 +14,7 @@
 #include "ocr_table_parser.h"
 #include "state_validation.h"
 #include "template_match.h"
+#include "tournament_hud.h"
 
 namespace fs = std::filesystem;
 
@@ -191,6 +193,16 @@ bool TableScraper::load_mapping(const std::string& mapping_path) {
     stacks_.push_back(std::move(r));
   }
 
+  for (const auto& t : m.tournament()) {
+    StackRef r;
+    r.key = t.key;
+    r.x1 = t.area.x1;
+    r.y1 = t.area.y1;
+    r.x2 = t.area.x2;
+    r.y2 = t.area.y2;
+    tournament_.push_back(std::move(r));
+  }
+
   has_dealer_ = false;
   if (m.dealer()) {
     dealer_.template_img = load_template(join(base_dir_, m.dealer()->template_path));
@@ -359,6 +371,39 @@ std::optional<TableState> TableScraper::scrape(const cv::Mat& screenshot) {
         state.seats[idx].name = *seat.name;
         state.seats[idx].in_hand = true;
       }
+    }
+
+    // Tournament / MTT HUD: OCR each mapped text region as a whole line and let
+    // parse_tournament_hud pull the blinds, position (place / players-left) and
+    // prize ladder out of it — the fields Kestrel's structured connector reads
+    // for push/fold, ICM and finish. Unlike stacks these are text, not single
+    // numbers, so they are joined word-by-word and parsed, not routed through
+    // the geometric number parser.
+    if (!tournament_.empty()) {
+      static const std::string kHudWhitelist =
+          "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz/.,$- ";
+      std::map<std::string, std::string> hud;
+      for (const auto& t : tournament_) {
+        const cv::Rect r = cv::Rect(t.x1, t.y1, t.x2 - t.x1, t.y2 - t.y1) &
+                           cv::Rect(0, 0, window.cols, window.rows);
+        if (r.width <= 0 || r.height <= 0) continue;
+        cv::Mat prep = prepare_for_ocr(window(r));
+        if (prep.empty() || prep.cols <= 0 || prep.rows <= 0) continue;
+        std::string text;
+        for (const auto& w : ocr_words(prep, 7, kHudWhitelist)) {
+          if (!text.empty()) text += ' ';
+          text += w.text;
+        }
+        hud[t.key] = std::move(text);
+      }
+      const TournamentHud th = parse_tournament_hud(hud);
+      if (th.small_blind) state.small_blind = th.small_blind;
+      if (th.big_blind) state.big_blind = th.big_blind;
+      if (th.ante) state.ante = th.ante;
+      if (th.players_left) state.players_left = th.players_left;
+      if (th.place) state.place = th.place;
+      if (!th.payouts.empty()) state.payouts = th.payouts;
+      if (th.prize) state.prize = th.prize;
     }
   }
 

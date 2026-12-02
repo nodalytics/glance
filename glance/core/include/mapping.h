@@ -32,7 +32,8 @@ struct Rect {
 //     "cards": {"my1": [x1,y1,x2,y2], "board1": [..], "p3_hand1": [..]},
 //     "buttons": {"call": {"template": "templates/call.png", "area": [.., .., .., ..]}},
 //     "dealer": {"template": "templates/dealer.png", "areas": {"p1": [..], "p2": [..]}},
-//     "stacks": {"p1": [..], "p1_bet": [..], "pot": [..], "call": [..], "raise": [..]}
+//     "stacks": {"p1": [..], "p1_bet": [..], "pot": [..], "call": [..], "raise": [..]},
+//     "tournament": {"blinds": [..], "position": [..], "first_prize": [..]}
 //   }
 //
 // All template paths are relative to the mapping file's directory.
@@ -49,6 +50,14 @@ struct Rect {
 // seat). Values are read with OCR. An optional per-seat "p<n>_name" area is
 // read as text (the seat's player name) through the OCR table parser
 // (core/ocr_table_parser.h), not as a number.
+//
+// "tournament" (optional) maps HUD text regions to the tournament / MTT fields
+// Kestrel's structured connector reads. Unlike "stacks" these are OCR'd as whole
+// lines, not single numbers, and parsed by parse_tournament_hud (tournament_hud.h).
+// Recognized keys: "blinds" (a line/title holding "<sb> / <bb>" and optionally
+// "ante <n>") -> small_blind, big_blind, ante; "position" ("<place> of <left>")
+// -> place, players_left; "first_prize" (a $amount) -> payouts[0]; "prize" (our
+// own $amount) -> prize; "ante" (a number) -> ante. Omitted fields stay unset.
 //
 // Optionally: "max_players" (default 6), and "dealer": {"template": path,
 // "areas": {"p1": [..], ...}} to locate the button.
@@ -117,6 +126,10 @@ class TableMapping {
   const std::vector<CardSlot>& card_slots() const { return card_slots_; }
   const std::vector<CardTemplate>& card_templates() const { return card_templates_; }
   const std::vector<StackArea>& stacks() const { return stacks_; }
+  // "tournament" maps HUD text regions (OCR'd as whole strings, not numbers)
+  // to field names parse_tournament_hud() understands: "blinds", "position",
+  // "first_prize", "prize", "ante". Empty when the table has no such HUD.
+  const std::vector<StackArea>& tournament() const { return tournament_; }
   const std::vector<std::pair<std::string, std::string>>& actions() const { return actions_; }
   bool action_target(const std::string& name, std::string& out_target) const;
   const std::string& window_title() const { return window_title_; }
@@ -148,6 +161,7 @@ class TableMapping {
   std::vector<CardSlot> card_slots_;
   std::vector<CardTemplate> card_templates_;
   std::vector<StackArea> stacks_;
+  std::vector<StackArea> tournament_;
 };
 
 }  // namespace glance

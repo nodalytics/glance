@@ -211,6 +211,18 @@ bool TableMapping::load(const std::string& path) {
     }
   }
 
+  if (j.contains("tournament") && j["tournament"].is_object()) {
+    for (auto it = j["tournament"].begin(); it != j["tournament"].end(); ++it) {
+      StackArea s;
+      s.key = it.key();
+      if (!read_rect_array(it.value(), s.area)) {
+        error_ = "tournament." + s.key + " must be an area [x1,y1,x2,y2]";
+        return false;
+      }
+      tournament_.push_back(std::move(s));
+    }
+  }
+
   if (j.contains("window_title")) {
     if (!j["window_title"].is_string()) {
       error_ = "window_title must be a string";

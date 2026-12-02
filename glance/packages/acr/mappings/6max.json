@@ -40,6 +40,11 @@
     "p5": [ 1182, 271, 1262, 298 ],
     "p6": [ 1250, 521, 1330, 549 ]
   },
+  "tournament": {
+    "blinds": [ 10, 2, 360, 20 ],
+    "position": [ 1220, 26, 1350, 50 ],
+    "first_prize": [ 1465, 55, 1595, 82 ]
+  },
   "actions": {
     "call": "button:call",
     "fold": "button:fold"
