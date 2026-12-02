@@ -204,6 +204,7 @@ add_library(glance_core
   core/src/slumbot_action.cpp
   core/src/act_steps.cpp
   core/src/kestrel_provision.cpp
+  core/src/tournament_hud.cpp
   core/src/screen_x11.cpp
   core/src/screen_win.cpp
   core/src/screen_mac.cpp
@@ -512,6 +513,30 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(glance-statetest PRIVATE -Wall -Wextra)
 endif()
 add_test(NAME statetest COMMAND glance-statetest)
+
+# tournamenttest (tools/tournamenttest.cpp): parse_tournament_hud — turn an ACR
+# tournament table's OCR'd HUD text (blinds, position, prize) into the MTT
+# fields Kestrel reads. Pure logic; no OCR, no display.
+add_executable(glance-tournamenttest tools/tournamenttest.cpp)
+target_link_libraries(glance-tournamenttest PRIVATE glance_core)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(glance-tournamenttest PRIVATE -Wall -Wextra)
+endif()
+add_test(NAME tournamenttest COMMAND glance-tournamenttest)
+
+# hudscrapetest (tools/hudscrapetest.cpp): end-to-end tournament field-state —
+# scrape the real ACR frame img.jpeg through the acr mapping and check the HUD
+# fields (blinds, place/players-left, prize ladder) Kestrel reads. OCR-gated and
+# self-skipping like actverifytest.
+add_executable(glance-hudscrapetest tools/hudscrapetest.cpp)
+target_link_libraries(glance-hudscrapetest PRIVATE glance_core)
+target_compile_definitions(glance-hudscrapetest PRIVATE
+  GLANCE_ACR_PACKAGE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/packages/acr"
+  GLANCE_RESEARCH_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../research")
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(glance-hudscrapetest PRIVATE -Wall -Wextra)
+endif()
+add_test(NAME hudscrapetest COMMAND glance-hudscrapetest)
 
 # Card-vision accuracy gates on the research prototype's labelled datasets
 # (research/test_assets/validation, committed next to glance/). Templates live

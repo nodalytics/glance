@@ -60,6 +60,7 @@ fields:                          # JSON pointers into glance's /grab reply {tabl
   sb: /state/sb
   bb: /state/bb
   ante: /state/ante              # big-blind ante or per-player
+  players_left: /state/players_left  # entrants still in the field (ICM / push-fold)
   payouts: /state/payouts        # prize ladder, first place first (<=9 places Kestrel reads)
   finished: /state/finished
   place: /state/place

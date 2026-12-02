@@ -112,6 +112,11 @@ Paths are relative to the mapping file's directory. Full contract is in
     "call": [x1, y1, x2, y2],
     "raise": [x1, y1, x2, y2]
   },
+  "tournament": {
+    "blinds": [x1, y1, x2, y2],
+    "position": [x1, y1, x2, y2],
+    "first_prize": [x1, y1, x2, y2]
+  },
   "max_players": 6,
   "actions": { "call": "button:call", "raise_bar": "stack:raise" },
   "window_title": "ACR Poker"
@@ -135,6 +140,27 @@ All indices are 1-based. `n`/`m` are parsed as integers and must be >= 1.
 - `p<n>_bet` — seat `n`'s current bet.
 - `p<n>_name` — seat `n`'s player name (optional; read as text, not a number,
   via the OCR table parser; emitted as the seat's `name`).
+
+### Tournament HUD keys (`tournament`)
+
+`tournament` (optional) maps HUD **text** regions to the tournament / MTT
+fields Kestrel's structured connector reads. Unlike `stacks`, these are OCR'd
+as whole lines and parsed by `parse_tournament_hud` (`core/tournament_hud.h`),
+not read as a single number. Recognised keys:
+
+- `blinds` — a line or title bar holding `"<sb> / <bb>"` (and optionally
+  `"ante <n>"`) → `sb`, `bb`, `ante`.
+- `position` — `"<place> of <left>"` (any surrounding label ignored) →
+  `place`, `players_left`.
+- `first_prize` — a `$`amount → `payouts[0]` (top of the prize ladder).
+- `prize` — our own `$`amount, when shown → `prize`.
+- `ante` — a standalone number → `ante`.
+
+Amounts tolerate thousands separators and a leading `$`. Any field the OCR
+could not read is simply omitted (no false reads reach the connector), and the
+whole section is gated on OCR being available. The ACR `6max` mapping measures
+these from a real tournament frame (`research/test_images/img.jpeg`: blinds in
+the title bar, `"13 of 20"` and `"1st Place $0.93"` in the top-right HUD).
 
 ### Action targets (`actions`)
 

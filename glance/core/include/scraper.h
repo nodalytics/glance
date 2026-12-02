@@ -119,6 +119,7 @@ class TableScraper {
   std::vector<CardTemplateRef> card_templates_;
   std::vector<CardSlotRef> card_slots_;
   std::vector<StackRef> stacks_;
+  std::vector<StackRef> tournament_;  // HUD text regions -> parse_tournament_hud
   DealerRef dealer_;
 
   bool table_found_ = false;
