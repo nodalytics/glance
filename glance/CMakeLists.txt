@@ -492,6 +492,16 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 add_test(NAME acttest COMMAND glance-acttest)
 
+# statetest (tools/statetest.cpp): TableState -> to_json, including the
+# tournament / MTT fields the Kestrel structured connector reads. Pure
+# serialization; no display.
+add_executable(glance-statetest tools/statetest.cpp)
+target_link_libraries(glance-statetest PRIVATE glance_core)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(glance-statetest PRIVATE -Wall -Wextra)
+endif()
+add_test(NAME statetest COMMAND glance-statetest)
+
 # Card-vision accuracy gates on the research prototype's labelled datasets
 # (research/test_assets/validation, committed next to glance/). Templates live
 # in testdata/card_vision. Skipped when the research tree is not present.
