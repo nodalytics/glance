@@ -1,0 +1,71 @@
+# glance — a Kestrel connector for the glance screen-scrape/control engine.
+#
+# Kestrel is the brain (it decides and plays); glance is the eyes+hands (it reads
+# a real desktop poker table and clicks). glance abstracts away EVERYTHING that is
+# not table play — lobby, navigation, buy-ins, promos, "did you know" popups,
+# device verification, launching the client — and presents Kestrel with only the
+# table-play surface below. When `glance watch` detects a playable table it
+# provisions it to Kestrel (POST /v1/sessions {connector: "glance"}); Kestrel then
+# plays the table through these routes until the table closes.
+#
+# This talks to glance's Slumbot-mirroring plane (server_slumbot.cpp): the same
+# shape as connectors/slumbot.yaml, so `codec: acpc` applies unchanged. Start
+# glance first, pointed at the ACR package, with a table already anchored:
+#   glance serve --package acr        # default host 127.0.0.1, port 8000
+# then, once a table is up and grabbed (glance watch, or POST /grab):
+#   kestreld play research/kestrel/glance.yaml --hands 100 --out sessions/glance
+#
+# HEADS-UP ONLY for now: glance's plane models Slumbot's binary client_pos (hero =
+# seat 0). The 9-max tournament path wants the structured codec (poll a full table
+# state, like connectors/testplatform.yaml) and is tracked in this folder's README.
+name: glance
+game: {variant: nlhe, players: 2, reset_every_hand: false}
+# reset_every_hand: false — the "hand" is whatever is live on the real table;
+# blinds/stack are read from the scraped state, not fixed as on Slumbot.
+codec: acpc                    # action strings: k c f b<street total>, streets split by /
+
+transport:
+  base_url: http://127.0.0.1:8000/   # glance serve default (ServeOptions.port = 8000)
+  retry: {tries: 4, backoff_s: 1}
+  rate_limit_per_s: 0                # local tool, no courtesy limit
+  # headers: {Authorization: "Bearer ${env:KESTREL_GLANCE_KEY}"}  # glance's plane needs none
+
+routes:                        # glance's HTTP API, as it is
+  login:                       # optional: mints a session token (no real auth — local tool)
+    method: POST
+    path: login
+    request:
+      body: {}                 # username/password accepted and ignored
+    response:
+      fields: {error: /error_msg}
+  new_hand:
+    method: POST
+    path: new_hand
+    request: {body: {token: "${token}"}}   # token omitted on the first call, then minted
+  act:
+    method: POST
+    path: act
+    # NOTE: glance maps the action TYPE of the last token (f/c/k/b -> fold/call/
+    # check/raise) to a mapping button click; the bet SIZE in b<total> is not yet
+    # sized on the table — it clicks "raise". Precise sizing is a glance-side gap.
+    request: {body: {token: "${token}", incr: "${action}"}}
+
+flow:
+  start: new_hand
+  act: act
+  # login: login               # uncomment to mint the session explicitly first
+
+session:
+  token_field: /token          # carried into the next request as ${token}
+
+fields:                        # where each answer sits in glance's response
+  action: /action              # accumulated acpc action history
+  my_seat: /client_pos         # 0 big blind, 1 small blind (best-effort from dealer pos)
+  hole: /hole_cards            # hero hole cards, e.g. ["As","Kc"]
+  board: /board                # community cards
+  error: /error_msg            # Slumbot-style protocol error (HTTP 200 with this key)
+  # result (/winnings) and their_hole (/bot_hole_cards): NOT provided — a real
+  # table does not report chips won per hand nor the opponent's cards. Per-hand
+  # results would have to come from stack deltas (a glance-side extension).
+  #
+  # glance extra: the full parsed table state is also at /state on every reply.
