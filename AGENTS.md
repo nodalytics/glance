@@ -16,6 +16,17 @@ apps glance has never seen (template-free recognition, generic control
 primitives, verify-after-act) over per-app special cases. See
 `docs/README.md` ("The ultimate test").
 
+**Kestrel pairing (current direction).** glance is the eyes+hands; **Kestrel**
+(a sibling C++ poker brain that cannot screen-read or click) is the decision
+engine. They pair over YAML **connector files** in `research/kestrel/`
+(`glance-table.yaml` structured/MTT, `glance.yaml` acpc) — glance abstracts the
+whole desktop client (lobby, buy-ins, popups, verification) and presents only
+table play over HTTP, Kestrel polls state and returns moves. glance scrapes the
+tournament/MTT **field state** Kestrel reads (blinds, ante, place, players-left,
+prize ladder) via a generic HUD-text parser (`core/tournament_hud.h`) wired to
+the mapping's optional `"tournament"` region section. Keep `research/kestrel/*.yaml`
+valid against the running Kestrel with `kestreld check` on each new release.
+
 **Small, nimble, efficient, effective.** glance must stay as small and fast
 as possible: every dependency, binary byte and millisecond per frame has to
 earn its place. Prefer a few lines of our own code over a new library, keep
@@ -23,7 +34,7 @@ optional parts optional (OCR, platform backends, Qt), measure before and
 after (binary size, startup, per-frame latency, accuracy) and never trade
 effectiveness (zero wrong reads) for size. CI enforces a hard 10 MB size
 ceiling on the `glance` binary — deliberate headroom, not a target; it stays
-lean by discipline, not because the ceiling is tight. Today (Nov 2026): `glance` ~1.8 MB stripped, card read about
+lean by discipline, not because the ceiling is tight. Today (Dec 2026): `glance` ~1.8 MB stripped, card read about
 2 ms, clean build ~40 s. It links only OpenCV `core` + `imgproc`: PNG/JPEG I/O
 is our own (`core/src/image_io.cpp`), which dropped the runtime shared
 libraries from ~135 to ~22 by cutting OpenCV `imgcodecs` and the
@@ -107,7 +118,7 @@ glance/              # repo root
 │   └── testdata/          # card-vision glyph templates
 ├── docs/              # architecture.md (system), engine.md, README.md (vision),
 │                      #   models.md
-└── research/          # original Python prototype + scripts/ (lab setup)
+└── research/          # Python prototype; scripts/ (lab setup); kestrel/ (Kestrel connectors)
 ```
 
 - New generic scraping/control code goes in `glance/core/`; app-specific
@@ -117,7 +128,9 @@ glance/              # repo root
   Packages are data-only; users add more with `glance pkg install`.
 - The table-mapping JSON contract is documented in
   `glance/core/include/mapping.h` (header comment) and `research/acr.md` —
-  keep both in sync when it changes.
+  keep both in sync when it changes. It includes an optional `"tournament"`
+  section (HUD text regions OCR'd whole and parsed by `tournament_hud.h`, not
+  the number parser) for the Kestrel field state.
 - Docs live in `docs/` (repo root) — start there (`docs/README.md`) for what
   glance is and where it is headed.
 
@@ -142,6 +155,14 @@ glance/              # repo root
   (idempotent; installs the C++ toolchain, `libopencv-dev` and optional
   tesseract-ocr via apt, with sudo). `.secrets/` is gitignored — never commit
   it.
+- Driving a native desktop app through a remote-framebuffer session
+  (VNC/noVNC) — e.g. a test VM running the target client, to capture frames or
+  calibrate a mapping — via **synthetic** key events: type SLOWLY (~110 ms/char)
+  and clear the field first. Fast bursts (~35 ms/char) overrun the guest and
+  silently drop keystrokes after ~a dozen chars (a half-typed-field bug that
+  looks like a missing character, e.g. a dropped `.com`). Mouse clicks and
+  screenshots are reliable; `Ctrl`-combos and clipboard paste often are not.
+  Feed any credentials from a gitignored file, never inline.
 
 ## Skills
 
