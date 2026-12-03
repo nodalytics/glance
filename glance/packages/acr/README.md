@@ -84,3 +84,60 @@ glance-cardvision eval          <dataset> --suits cards/suits --ranks cards/rank
 `harvest` writes the normalized rank glyph from the first rank region that
 yields one (the padded corner box for ACR's large glyphs); `harvest-suits`
 writes the normalized suit symbols. `eval` reports per-card accuracy.
+
+## Flows (desktop navigation)
+
+Beyond the table mapping, the package ships **flows** — ordered, popup-robust
+control scripts (`core/flow.h`) that drive the real desktop client from launch
+to a table, so glance abstracts the lobby/login/popups and presents only table
+play. Flows are template-anchored: each step grabs the screen and finds a target
+*template* before injecting input, so an occluding banner makes a step wait
+rather than misclick.
+
+```bash
+glance flow acr               # default flow: table  (= acr:table)
+glance flow acr:tournament    # open a tournament table window
+```
+
+Shipped flows (`glance-package.json` → `flows`):
+
+| name | file | reaches |
+|------|------|---------|
+| `table` (default) | `flows/login-to-table.json` | an **observed** cash table |
+| `tournament` | `flows/login-to-tournament.json` | a tournament table window |
+
+### Stages (login-to-table)
+
+1. **Launch + login.** `launch` the client, `wait_for` the `welcome.png` login
+   screen, click the email field, `type_secret ACR_EMAIL`, `Tab`,
+   `type_secret ACR_PASSWORD`, click `login_button.png`. Credentials are
+   resolved at run time from the host and never live in the flow file.
+2. **Lobby + popup.** `wait_for lobby_anchor.png`, then `dismiss promo_close.png`
+   — a skip-safe click on the post-login promo overlay's close button.
+3. **To a table.** Click `cash_games_tab.png`, `wait_for cash_list_anchor.png`,
+   then click a table row's **eye** (`eye.png`) to **observe** the table (no
+   buy-in), `wait_for table_anchor.png`.
+
+### Calibration + caveats (walked against the live client, Dec 2026)
+
+- **Target: the maximized client at 1280×800.** Grabs are whole-desktop and
+  screen-absolute; the login coordinates (email `(1023,370)`, LOG IN
+  `(1023,478)`) are native screen pixels at that size and matched the live
+  client. Re-measure if the client runs at another size.
+- **Typing.** glance's native control backend (SendInput / X11 / macOS) types
+  reliably. Driving the *same* client over a remote framebuffer (VNC/noVNC) with
+  synthetic key events instead must type SLOWLY (~110 ms/char) and clear the
+  field first — fast bursts drop keystrokes mid-field (e.g. a lost `.com`).
+- **Promos vary.** The post-login promo changes, but its close-X template
+  (`promo_close.png`) is stable; `dismiss` is a no-op when no promo is up.
+- **Observe = no spend.** The `eye` step opens a table as a spectator — enough to
+  anchor and scrape board, seats and the HUD — but a spectated table shows **no
+  hero action bar**. Seating and acting need a buy-in.
+- **Reconnect.** After a long idle the client shows a "connection interrupted"
+  notice; a fresh `launch` (close + relaunch) reconnects cleanly. A flow that
+  assumes an already-running client should re-launch, not drive the stale window.
+- **#22 gap.** The hero action-button templates (`check` / `raise` / `bet_field`)
+  are not in the mapping yet: no no-spend path on a fresh account reaches a
+  hero-can-bet frame (cash, Sit & Go and tournament all require a real-money
+  buy-in — there is no play-money or sub-$1 option), so that bar has not been
+  captured. The mapping ships Fold/Call only.
