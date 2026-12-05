@@ -37,11 +37,17 @@
     "pot": [ 598, 289, 696, 312 ],
     "p1": [ 628, 653, 700, 674 ],
     "p2": [ 248, 243, 318, 264 ],
-    "p3": [ 963, 243, 1033, 264 ]
+    "p3": [ 963, 243, 1033, 264 ],
+    "call": [ 908, 699, 1088, 744 ],
+    "fold": [ 718, 699, 905, 744 ],
+    "bet_field": [ 1176, 666, 1266, 694 ]
   },
   "actions": {
     "check": "button:check",
-    "raise": "button:raise"
+    "raise": "button:raise",
+    "call": "stack:call",
+    "fold": "stack:fold",
+    "bet_field": "stack:bet_field"
   },
   "window_title": "Hold'em"
 }
