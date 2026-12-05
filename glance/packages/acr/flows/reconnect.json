@@ -1,0 +1,11 @@
+[
+  {"dismiss": {"template": "reconnect_ok.png"}},
+  {"wait_ms": 800},
+  {"dismiss": {"template": "i_am_back.png", "area": [700, 690, 920, 755]}},
+  {"wait_ms": 800},
+  {"dismiss": {"template": "sit_in.png", "area": [0, 480, 140, 600]}},
+  {"wait_ms": 800},
+  {"dismiss": {"template": "post_blind_ok.png"}},
+  {"wait_ms": 500},
+  {"wait_for": {"template": "table_anchor.png", "timeout_ms": 15000, "poll_ms": 500}}
+]

@@ -1,0 +1,13 @@
+[
+  {"dismiss": {"template": "promo_close.png"}},
+  {"wait_ms": 500},
+  {"click": {"template": "cash_games_tab.png", "area": [300, 140, 620, 200]}},
+  {"wait_for": {"template": "cash_list_anchor.png", "timeout_ms": 15000, "poll_ms": 500}},
+  {"wait_ms": 1000},
+  {"click": {"template": "eye.png"}},
+  {"wait_for": {"template": "table_anchor.png", "timeout_ms": 20000, "poll_ms": 500}},
+  {"wait_ms": 1200},
+  {"dismiss": {"template": "buyin_dialog_close.png", "area": [430, 380, 760, 480]}},
+  {"wait_ms": 500},
+  {"dismiss": {"template": "table_maximize.png", "area": [980, 20, 1080, 60]}}
+]

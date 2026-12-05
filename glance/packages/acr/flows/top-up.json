@@ -1,0 +1,11 @@
+[
+  {"dismiss": {"template": "topup_prompt_yes.png", "area": [430, 400, 760, 480]}},
+  {"wait_ms": 500},
+  {"dismiss": {"template": "add_chips.png", "area": [0, 600, 220, 760]}},
+  {"wait_for": {"template": "topup_dialog.png", "timeout_ms": 8000, "poll_ms": 400}},
+  {"wait_ms": 500},
+  {"dismiss": {"template": "topup_max.png", "area": [700, 400, 980, 470]}},
+  {"wait_ms": 400},
+  {"click": {"template": "topup_confirm.png", "area": [430, 470, 700, 560]}},
+  {"wait_ms": 800}
+]

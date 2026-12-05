@@ -1,0 +1,7 @@
+[
+  {"dismiss": {"template": "sit_in.png", "area": [0, 480, 140, 600]}},
+  {"wait_ms": 500},
+  {"dismiss": {"template": "i_am_back.png", "area": [700, 690, 920, 755]}},
+  {"wait_ms": 500},
+  {"dismiss": {"template": "post_blind_ok.png"}}
+]

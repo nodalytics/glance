@@ -1,0 +1,21 @@
+[
+  {"dismiss": {"template": "promo_close.png"}},
+  {"wait_ms": 300},
+  {"dismiss": {"template": "announce_close.png"}},
+  {"wait_ms": 300},
+  {"dismiss": {"template": "update_later.png"}},
+  {"wait_ms": 300},
+  {"dismiss": {"template": "bonus_close.png"}},
+  {"wait_ms": 300},
+  {"dismiss": {"template": "survey_close.png"}},
+  {"wait_ms": 300},
+  {"dismiss": {"template": "deposit_close.png"}},
+  {"wait_ms": 300},
+  {"dismiss": {"template": "reconnect_ok.png"}},
+  {"wait_ms": 300},
+  {"dismiss": {"template": "blinds_ok.png"}},
+  {"wait_ms": 300},
+  {"dismiss": {"template": "generic_ok.png"}},
+  {"wait_ms": 300},
+  {"dismiss": {"template": "generic_close.png"}}
+]

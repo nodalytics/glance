@@ -1,0 +1,11 @@
+[
+  {"dismiss": {"template": "rebuy_prompt.png"}},
+  {"wait_ms": 500},
+  {"dismiss": {"template": "rebuy_yes.png", "area": [430, 400, 760, 480]}},
+  {"wait_ms": 800},
+  {"dismiss": {"template": "rebuy_confirm.png", "area": [430, 400, 760, 480]}},
+  {"wait_ms": 800},
+  {"dismiss": {"template": "addon_yes.png", "area": [430, 400, 760, 480]}},
+  {"wait_ms": 800},
+  {"dismiss": {"template": "post_blind_ok.png"}}
+]

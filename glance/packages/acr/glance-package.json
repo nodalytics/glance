@@ -14,7 +14,28 @@
   "default_mapping": "6max",
   "flows": {
     "table": "flows/login-to-table.json",
-    "tournament": "flows/login-to-tournament.json"
+    "tournament": "flows/login-to-tournament.json",
+    "spin": "flows/login-to-spin.json",
+    "spin-register": "flows/register-spin.json",
+    "clear-popups": "flows/clear-popups.json",
+    "reconnect": "flows/reconnect.json",
+    "maximize": "flows/maximize-table.json",
+    "buy-in": "flows/buy-in-cash.json",
+    "leave": "flows/leave-table.json",
+    "logout": "flows/logout.json",
+    "cheap-tournament": "flows/login-to-cheap-tournament.json",
+    "cheap-tournament-register": "flows/register-cheap-tournament.json",
+    "sng": "flows/register-sng.json",
+    "omaha": "flows/omaha.json",
+    "observe": "flows/observe.json",
+    "device-verify": "flows/device-verify.json",
+    "rebuy": "flows/rebuy.json",
+    "top-up": "flows/top-up.json",
+    "sit-out": "flows/sit-out.json",
+    "unregister": "flows/unregister.json",
+    "reset": "flows/reset-to-lobby.json",
+    "sit-in": "flows/sit-in.json",
+    "late-register": "flows/late-register.json"
   },
   "default_flow": "table"
 }

@@ -1,0 +1,7 @@
+[
+  {"wait_for": {"template": "table_titlebar.png", "timeout_ms": 10000, "poll_ms": 500}},
+  {"wait_ms": 400},
+  {"dismiss": {"template": "table_maximize.png", "area": [980, 20, 1080, 60]}},
+  {"wait_ms": 1000},
+  {"wait_for": {"template": "table_anchor.png", "timeout_ms": 10000, "poll_ms": 500}}
+]

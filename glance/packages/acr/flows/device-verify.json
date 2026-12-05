@@ -1,0 +1,7 @@
+[
+  {"dismiss": {"template": "verify_resend.png"}},
+  {"wait_ms": 500},
+  {"dismiss": {"template": "verify_continue.png", "area": [430, 420, 760, 500]}},
+  {"wait_ms": 500},
+  {"wait_for": {"template": "lobby_anchor.png", "timeout_ms": 300000, "poll_ms": 2000}}
+]

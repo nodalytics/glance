@@ -1,0 +1,11 @@
+[
+  {"dismiss": {"template": "promo_close.png"}},
+  {"wait_ms": 500},
+  {"click": {"template": "account_menu.png", "area": [1140, 150, 1280, 200]}},
+  {"wait_for": {"template": "account_menu_open.png", "timeout_ms": 8000, "poll_ms": 400}},
+  {"wait_ms": 500},
+  {"click": {"template": "logout_item.png"}},
+  {"wait_ms": 800},
+  {"dismiss": {"template": "logout_confirm.png", "area": [430, 380, 700, 470]}},
+  {"wait_for": {"template": "welcome.png", "timeout_ms": 20000, "poll_ms": 500}}
+]

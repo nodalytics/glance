@@ -1,0 +1,16 @@
+[
+  {"dismiss": {"template": "promo_close.png"}},
+  {"wait_ms": 500},
+  {"click": {"template": "tournaments_tab.png", "area": [300, 140, 620, 200]}},
+  {"wait_for": {"template": "tourney_list_anchor.png", "timeout_ms": 15000, "poll_ms": 500}},
+  {"wait_ms": 800},
+  {"click": {"template": "registered_filter.png", "area": [300, 200, 900, 250]}},
+  {"wait_ms": 800},
+  {"click": {"template": "tourney_row_registered.png", "area": [300, 250, 900, 320]}},
+  {"wait_ms": 500},
+  {"click": {"template": "unregister_button.png", "area": [900, 580, 1280, 680]}},
+  {"wait_ms": 800},
+  {"dismiss": {"template": "unregister_confirm.png", "area": [430, 390, 760, 480]}},
+  {"wait_ms": 800},
+  {"dismiss": {"template": "unregistered_ok.png"}}
+]

@@ -1,0 +1,11 @@
+[
+  {"wait_for": {"template": "table_titlebar.png", "timeout_ms": 10000, "poll_ms": 500}},
+  {"wait_ms": 400},
+  {"click": {"template": "table_close.png", "area": [1240, 20, 1280, 60]}},
+  {"wait_ms": 800},
+  {"dismiss": {"template": "leave_confirm.png", "area": [430, 380, 700, 470]}},
+  {"wait_ms": 800},
+  {"dismiss": {"template": "forfeit_ok.png"}},
+  {"wait_ms": 500},
+  {"wait_for": {"template": "lobby_anchor.png", "timeout_ms": 15000, "poll_ms": 500}}
+]

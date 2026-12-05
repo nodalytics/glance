@@ -1,0 +1,5 @@
+[
+  {"dismiss": {"template": "sit_out_next.png", "area": [0, 600, 220, 760]}},
+  {"wait_ms": 500},
+  {"dismiss": {"template": "sit_out_confirm.png"}}
+]
