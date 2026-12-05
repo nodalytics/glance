@@ -9,7 +9,8 @@
     "window_title": "ACR"
   },
   "mappings": {
-    "6max": "mappings/6max.json"
+    "6max": "mappings/6max.json",
+    "spinz3max": "mappings/spinz3max.json"
   },
   "default_mapping": "6max",
   "flows": {

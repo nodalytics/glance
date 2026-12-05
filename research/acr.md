@@ -203,9 +203,17 @@ A skin then needs a handful of glyph PNGs instead of 52 card images.
   "suit_templates": "suits/",
   "rank_templates": "ranks/",
   "profile": "simulator",
-  "occupancy": true
+  "occupancy": true,
+  "rank_floor": 0.80
 }
 ```
+
+`rank_floor` (and the optional `rank_threshold` / `rank_margin` /
+`rank_clear_margin`) override the rank-acceptance gate for this mapping only.
+Per-skin self-harvested templates read genuine cards at very high Dice, so
+raising the floor rejects weak matches on ambiguous, non-`"occupied"` slots (an
+empty board seat that reads as felt) without losing real reads — the default
+0.60 floor is calibrated for the research template set, not a given skin.
 
 `rank_templates` omitted → built-in Hershey glyphs (only good for synthetic
 tests). Glyph templates are per-font: cut them from the platform's own
@@ -215,12 +223,16 @@ Profiles: `simulator` (several templates per suit, colour-gated) and
 regions).
 
 - `glance-cardvision harvest <dataset> <out>` writes one normalized **rank**
-  glyph per labelled crop, from the first rank region that yields one. ACR's
+  glyph per labelled crop, from the rank region whose glyph best matches the
+  labelled rank's synthesized templates (not the first non-empty region). ACR's
   corner rank glyph is large and reaches the card edge, so the tight rank box
   clips it; `rank_glyph_regions` adds a padded corner box and
   `normalize_rank_glyph` keeps a glyph that is large or flush against **one**
   edge (a "2" pressed to the left card edge) while still rejecting the felt /
-  card frame (which hugs two+ sides).
+  card frame (which hugs two+ sides). On small **hero** cards the tight box
+  yields only a fragment or the corner **suit** pip, so first-non-empty
+  harvested garbage there; scoring each region against the known rank picks the
+  padded corner/top-left box that isolates the whole numeral.
 - `glance-cardvision harvest-suits <dataset> <out> [--profile P]` writes the
   normalized **suit** symbols, one per suit-candidate region — the ACR
   counterpart to the committed `suits_simulator` set.

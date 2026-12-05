@@ -2,6 +2,7 @@
 // install/remove round-trip into a scratch user dir, search-path shadowing,
 // mapping resolution and version comparison. No network, no display.
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -119,7 +120,9 @@ int main() {
   CHECK(sh && sh->version == "9.9.9" && sh->source == "env", "$GLANCE_PACKAGES_PATH shadows the built-in");
   set_env("GLANCE_PACKAGES_PATH", "");
   nlohmann::json j = pk::find_package("acr")->to_json();
-  CHECK(j["name"] == "acr" && j["mappings"].size() == 1, "package JSON");
+  const auto& maps = j["mappings"];  // to_json emits a sorted array of names
+  auto has_map = [&](const char* n) { return std::find(maps.begin(), maps.end(), n) != maps.end(); };
+  CHECK(j["name"] == "acr" && has_map("6max") && has_map("spinz3max"), "package JSON");
 
   std::printf("flows (in-package):\n");
   // A package can carry flows (name -> a JSON file inside the package), like mappings.

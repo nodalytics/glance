@@ -81,7 +81,16 @@ struct Rect {
 //                    "rank_templates": "ranks/",   // <rank>_*.png; omitted =
 //                                                  //   built-in Hershey glyphs
 //                    "profile": "simulator",       // or "calibration"
-//                    "occupancy": true }           // skip empty slots
+//                    "occupancy": true,            // skip empty slots
+//                    "rank_floor": 0.80 }          // optional rank-acceptance
+//                                                  //   overrides (also
+//                                                  //   rank_threshold/
+//                                                  //   rank_margin/
+//                                                  //   rank_clear_margin):
+//                                                  //   raise the floor so
+//                                                  //   per-skin templates do
+//                                                  //   not misread ambiguous
+//                                                  //   (non-"occupied") slots.
 // The card id produced is the same two-character form ("Th", "As").
 class TableMapping {
  public:
@@ -139,6 +148,14 @@ class TableMapping {
     std::string rank_templates;  // empty: synthesized templates
     std::string profile = "simulator";
     bool occupancy = true;
+    // Optional rank-acceptance overrides (CardVisionConfig defaults otherwise).
+    // Self-harvested per-skin templates read genuine cards at very high Dice, so
+    // a mapping may raise the floor to reject weak matches on ambiguous
+    // (non-"occupied") slots — e.g. an empty board seat — without losing reads.
+    std::optional<double> rank_threshold;
+    std::optional<double> rank_margin;
+    std::optional<double> rank_floor;
+    std::optional<double> rank_clear_margin;
   };
   const std::optional<CardVision>& card_vision() const { return card_vision_; }
   bool has_button(const std::string& name) const;

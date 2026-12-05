@@ -227,6 +227,10 @@ bool TableScraper::load_mapping(const std::string& mapping_path) {
     vision::CardVisionConfig cfg;
     cfg.profile = cv.profile;
     cfg.occupancy = cv.occupancy;
+    if (cv.rank_threshold) cfg.rank_threshold = *cv.rank_threshold;
+    if (cv.rank_margin) cfg.rank_margin = *cv.rank_margin;
+    if (cv.rank_floor) cfg.rank_floor = *cv.rank_floor;
+    if (cv.rank_clear_margin) cfg.rank_clear_margin = *cv.rank_clear_margin;
     const std::string ranks = cv.rank_templates.empty() ? "" : join(base_dir_, cv.rank_templates);
     if (!card_vision_.load(cfg, join(base_dir_, cv.suit_templates), ranks)) {
       error_ = card_vision_.error();

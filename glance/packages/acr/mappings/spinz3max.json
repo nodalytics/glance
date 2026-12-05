@@ -1,0 +1,47 @@
+{
+  "name": "acr-spinz-3max-vm",
+  "crop": { "x": 1278, "y": 796 },
+  "topleft": "templates/vm_anchor.png",
+  "anchor_threshold": 0.15,
+  "template_threshold": 0.5,
+  "max_players": 3,
+  "card_vision": {
+    "suit_templates": "cards/suits_vm",
+    "rank_templates": "cards/ranks_vm",
+    "profile": "simulator",
+    "occupancy": true,
+    "rank_floor": 0.80
+  },
+  "cards": {
+    "board1": [ 432, 320, 508, 430 ],
+    "board2": [ 516, 320, 592, 430 ],
+    "board3": [ 600, 320, 676, 430 ],
+    "board4": [ 684, 320, 760, 430 ],
+    "board5": [ 768, 320, 844, 430 ],
+    "my1": [ 594, 550, 660, 620 ],
+    "my2": [ 656, 548, 728, 620 ]
+  },
+  "buttons": {
+    "check": { "template": "templates/vm_check.png", "area": [ 910, 699, 1088, 744 ] },
+    "raise": { "template": "templates/vm_raise.png", "area": [ 1096, 699, 1276, 744 ] }
+  },
+  "dealer": {
+    "template": "templates/vm_dealer.png",
+    "areas": {
+      "p1": [ 550, 508, 602, 548 ],
+      "p2": [ 354, 240, 392, 270 ],
+      "p3": [ 906, 268, 946, 300 ]
+    }
+  },
+  "stacks": {
+    "pot": [ 598, 289, 696, 312 ],
+    "p1": [ 628, 653, 700, 674 ],
+    "p2": [ 248, 243, 318, 264 ],
+    "p3": [ 963, 243, 1033, 264 ]
+  },
+  "actions": {
+    "check": "button:check",
+    "raise": "button:raise"
+  },
+  "window_title": "Hold'em"
+}

@@ -326,13 +326,28 @@ int cmd_harvest(const Args& a) {
     if (!filter.empty() && fs::path(s.file).filename().string().find(filter) == std::string::npos) continue;
     cv::Mat img = glance::load_image(s.file, /*color=*/true);
     if (img.empty()) continue;
-    // Harvest from the first rank region that yields a glyph. The tight box
-    // comes first (what simulator cards normalize from); a skin whose corner
-    // glyph is too large for it — ACR — falls through to the padded corner box.
+    // Harvest the region whose glyph most resembles the labelled rank, not the
+    // first non-empty one. The tight box is first and is what simulator cards
+    // normalize from, but on small skin cards (ACR hero/hole cards) it yields a
+    // fragment or the corner suit pip, while the padded corner/top-left boxes
+    // isolate the whole numeral — so "first non-empty" harvested garbage there.
+    // Score each region's glyph against the synthesized templates of the known
+    // rank and keep the best; it falls back to the best-available glyph when no
+    // region matches well (nothing is still skipped below).
+    static const std::vector<glance::vision::GlyphTemplate> kSynth =
+        glance::vision::synthesize_rank_templates();
     cv::Mat g;
+    double best = -1.0;
     for (const cv::Mat& region : glance::vision::rank_glyph_regions(img)) {
-      g = glance::vision::normalize_rank_glyph(region);
-      if (!g.empty()) break;
+      cv::Mat cand = glance::vision::normalize_rank_glyph(region);
+      if (cand.empty()) continue;
+      double score = 0.0;
+      for (const auto& t : kSynth)
+        if (t.label == s.rank) score = std::max(score, glance::vision::glyph_similarity(cand, t.image));
+      if (score > best) {
+        best = score;
+        g = cand;
+      }
     }
     if (g.empty()) {
       std::fprintf(stderr, "no glyph in %s\n", s.file.c_str());
