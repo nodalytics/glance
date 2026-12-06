@@ -60,6 +60,7 @@ class HandTracker {
   std::vector<double> last_bet_;  // last-seen street bet for the seat
   std::vector<bool> in_hand_;     // whether the seat is still in the hand
   double street_max_ = 0.0;       // highest street bet seen on the current street
+  int street_ = 0;                // current street: 0=preflop,1=flop,2=turn,3=river
 };
 
 }  // namespace glance

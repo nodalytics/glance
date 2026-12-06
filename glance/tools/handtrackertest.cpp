@@ -93,6 +93,22 @@ static TableState pf_base(std::vector<std::string> hero_cards) {
   return s;
 }
 
+// Does the action log contain this exact action?
+static bool has(const std::vector<BettingAction>& v, const BettingAction& want) {
+  for (const BettingAction& a : v) {
+    if (a == want) return true;
+  }
+  return false;
+}
+
+// Index of a seat's fold in the log (large sentinel if it never folded).
+static int fold_order(const std::vector<BettingAction>& v, int seat) {
+  for (std::size_t i = 0; i < v.size(); ++i) {
+    if (v[i].seat == seat && v[i].kind == ActKind::kFold) return static_cast<int>(i);
+  }
+  return 1 << 30;
+}
+
 int main() {
   std::printf("handtrackertest: new-hand detection + pre-blind stacks\n");
   {
@@ -142,6 +158,63 @@ int main() {
     CHECK(bets.size() == 3 && bets[0] == A(2, 0, ActKind::kRaise, 60), "open raise to 60");
     CHECK(bets.size() == 3 && bets[1] == A(0, 0, ActKind::kRaise, 180), "3-bet to 180");
     CHECK(bets.size() == 3 && bets[2] == A(2, 0, ActKind::kCall, 180), "call the 3-bet");
+  }
+
+  std::printf("handtrackertest: streets, check-around, sparse frames\n");
+  {
+    // Multi-street hand (heads-up after seat1 folds preflop): a bet on every
+    // street carries the right street index (0..3).
+    HandTracker t;
+    TableState s = pf_base({"Ah", "Kd"});
+    t.observe(s);
+    s.seats[2].bet = 60;        t.observe(s);  // raise preflop
+    s.seats[1].in_hand = false; t.observe(s);  // seat1 folds
+    s.seats[0].bet = 60;        t.observe(s);  // call -> heads-up (0,2)
+    s.board = {"2h", "7s", "Jd"}; s.seats[0].bet = 0; s.seats[2].bet = 0; t.observe(s);  // flop
+    s.seats[2].bet = 40;  t.observe(s);        // flop bet
+    s.seats[0].bet = 40;  t.observe(s);        // flop call
+    s.board.push_back("Ks"); s.seats[0].bet = 0; s.seats[2].bet = 0; t.observe(s);       // turn
+    s.seats[2].bet = 100; t.observe(s);        // turn bet
+    s.seats[0].bet = 100; t.observe(s);        // turn call
+    s.board.push_back("3c"); s.seats[0].bet = 0; s.seats[2].bet = 0; t.observe(s);       // river
+    s.seats[2].bet = 200; t.observe(s);        // river bet
+    s.seats[0].bet = 200; t.observe(s);        // river call
+    const auto& acts = t.actions();
+    CHECK(has(acts, A(2, 1, ActKind::kBet, 40)), "seat2 bets 40 on the flop");
+    CHECK(has(acts, A(0, 1, ActKind::kCall, 40)), "hero calls 40 on the flop");
+    CHECK(has(acts, A(2, 2, ActKind::kBet, 100)), "seat2 bets 100 on the turn (street 2)");
+    CHECK(has(acts, A(2, 3, ActKind::kBet, 200)), "seat2 bets 200 on the river (street 3)");
+  }
+  {
+    // Check-around flop: heads-up (0,2) both check the flop; the turn card
+    // reveals the flop as a check-around -> two checks at street 1.
+    HandTracker c;
+    TableState s = pf_base({"Td", "Tc"});
+    c.observe(s);
+    s.seats[2].bet = 60;        c.observe(s);
+    s.seats[1].in_hand = false; c.observe(s);
+    s.seats[0].bet = 60;        c.observe(s);  // heads-up (0,2)
+    s.board = {"2h", "7s", "Jd"}; s.seats[0].bet = 0; s.seats[2].bet = 0; c.observe(s);  // flop, both 0
+    s.board.push_back("Ks");    c.observe(s);  // turn -> flop was a check-around
+    const auto& acts = c.actions();
+    CHECK(has(acts, A(0, 1, ActKind::kCheck, {})), "hero checks flop");
+    CHECK(has(acts, A(2, 1, ActKind::kCheck, {})), "villain checks flop");
+  }
+  {
+    // Sparse poll: all three limp to the flop, hero bets, then both opponents
+    // fold in one frame -> two folds, ordered clockwise (seat1 before seat2).
+    HandTracker m;
+    TableState s = pf_base({"Ad", "Ac"});
+    m.observe(s);
+    s.seats[2].bet = 20; m.observe(s);  // button limps
+    s.seats[1].bet = 20; m.observe(s);  // SB completes
+    s.board = {"2h", "7s", "Jd"}; s.seats[0].bet = 0; s.seats[1].bet = 0; s.seats[2].bet = 0; m.observe(s);  // flop, all 3 in
+    s.seats[0].bet = 30; m.observe(s);  // hero bets
+    s.seats[1].in_hand = false; s.seats[2].in_hand = false; m.observe(s);  // both fold, one frame
+    const auto& acts = m.actions();
+    CHECK(has(acts, A(1, 1, ActKind::kFold, {})), "seat1 folds the flop");
+    CHECK(has(acts, A(2, 1, ActKind::kFold, {})), "seat2 folds the flop");
+    CHECK(fold_order(acts, 1) < fold_order(acts, 2), "sparse folds ordered by position");
   }
 
   if (failures == 0) {
