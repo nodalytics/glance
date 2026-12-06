@@ -1,0 +1,54 @@
+# glance-table-replay — a REPLAY/harness connector for glance <-> Kestrel.
+#
+# Identical in intent to glance-table.yaml, but wired for an offline replay where
+# glance is fed a still frame via POST /capture instead of grabbing a live window:
+#   - state route reads GET /state (the last-scraped frame) instead of POST /grab
+#     (which needs an on-screen "Hold'em" window), so its pointers are FLAT
+#     (/my_turn, /seats, ...) rather than nested under /state.
+#   - base_url is the docker-bridge gateway, the address the Kestrel container uses
+#     to reach a glance served on the lab host (host.docker.internal is unmapped).
+#
+# Run:
+#   glance serve --mapping .../spinz3max.json --host 0.0.0.0 --port 8099   # on the host
+#   glance capture frame.png --url http://127.0.0.1:8099                   # feed one frame
+#   # register this file in Kestrel's connectors dir, then from inside the container:
+#   curl -s -XPOST 127.0.0.1:8890/v1/sessions -d '{"connector":"glance-table-replay","hands":1}'
+name: glance-table-replay
+game: {variant: nlhe, players: 9, format: tournament}
+codec: structured
+
+transport:
+  base_url: http://172.19.0.1:8099/    # kestrel_default bridge gateway = the lab host
+  rate_limit_per_s: 0
+  poll_ms: 250
+
+routes:
+  state: {method: GET, path: state}    # the fed frame's last scrape (flat JSON)
+  act:   {method: POST, path: act_verify, request: {body: {action: "${action}", amount: "${num:amount}"}}}
+
+flow:
+  start: state
+  state: state
+  act: act
+
+fields:                          # FLAT pointers into glance's /state reply
+  me: {value: 1}
+  players: {at: /seats, items: {id: /index, stack: /stack}}
+  button: /dealer
+  to_act: /my_turn
+  hole: /my_cards
+  board: /board
+  pot: /pot
+  sb: /sb
+  bb: /bb
+  ante: /ante
+  players_left: /players_left
+  payouts: /payouts
+  finished: /finished
+  place: /place
+  prize: /prize
+  error: /error
+
+answer:
+  actions: {fold: fold, check: check, call: call, raise: raise, allin: allin}
+  amount: to

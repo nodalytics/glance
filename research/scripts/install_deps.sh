@@ -84,7 +84,14 @@ have xz || add_pkg xz-utils
 have opencv4 || add_pkg libopencv-dev
 
 # --- tesseract-ocr (optional OCR for pot/stack/bet numbers) ------------------
-have tesseract || add_pkg tesseract-ocr
+# Install the English language data explicitly: apt is invoked with
+# --no-install-recommends below, and tesseract-ocr-eng is only a Recommends of
+# tesseract-ocr, so without naming it here tesseract installs with no traineddata
+# and every numeric read fails ("Error opening data file .../eng.traineddata").
+if ! have tesseract; then
+  add_pkg tesseract-ocr
+  add_pkg tesseract-ocr-eng
+fi
 
 # --- report -------------------------------------------------------------------
 if [ -z "$pkgs" ]; then

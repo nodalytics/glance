@@ -278,6 +278,19 @@ bool TableMapping::load(const std::string& path) {
       }
       v.occupancy = cv["occupancy"].get<bool>();
     }
+    auto num_opt = [&](const char* key, std::optional<double>& dst) -> bool {
+      if (cv.contains(key)) {
+        if (!cv[key].is_number()) {
+          error_ = std::string("card_vision.") + key + " must be a number";
+          return false;
+        }
+        dst = cv[key].get<double>();
+      }
+      return true;
+    };
+    if (!num_opt("rank_threshold", v.rank_threshold) || !num_opt("rank_margin", v.rank_margin) ||
+        !num_opt("rank_floor", v.rank_floor) || !num_opt("rank_clear_margin", v.rank_clear_margin))
+      return false;
     card_vision_ = v;
   }
 
