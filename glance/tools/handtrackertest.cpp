@@ -109,6 +109,15 @@ static int fold_order(const std::vector<BettingAction>& v, int seat) {
   return 1 << 30;
 }
 
+// Number of actions attributed to a seat.
+static int count_for_seat(const std::vector<BettingAction>& v, int seat) {
+  int c = 0;
+  for (const BettingAction& a : v) {
+    if (a.seat == seat) ++c;
+  }
+  return c;
+}
+
 int main() {
   std::printf("handtrackertest: new-hand detection + pre-blind stacks\n");
   {
@@ -215,6 +224,39 @@ int main() {
     CHECK(has(acts, A(1, 1, ActKind::kFold, {})), "seat1 folds the flop");
     CHECK(has(acts, A(2, 1, ActKind::kFold, {})), "seat2 folds the flop");
     CHECK(fold_order(acts, 1) < fold_order(acts, 2), "sparse folds ordered by position");
+  }
+
+  std::printf("handtrackertest: degrade (mid-hand join + unread)\n");
+  {
+    // First frame is mid-hand (flop already out): start no hand, emit nothing.
+    HandTracker t;
+    TableState flop = pf_base({"Ah", "Kd"});
+    flop.board = {"2h", "7s", "Jd"};  // joined on the flop
+    t.observe(flop);
+    CHECK(t.hand_id() == 0, "joined mid-hand -> no hand started");
+    CHECK(t.actions().empty(), "joined mid-hand -> no fabricated actions");
+    t.observe(pf_base({"Ah", "Kd"}));  // a clean new deal afterwards
+    CHECK(t.hand_id() == 1, "recovers on the next clean deal");
+  }
+  {
+    // Board empty but a seat has already opened above the BB -> preflop action
+    // has started, so this is NOT a clean start.
+    HandTracker u;
+    TableState raised = pf_base({"Qh", "Qs"});
+    raised.seats[2].bet = 60;  // button already opened to 60 (> BB 20)
+    u.observe(raised);
+    CHECK(u.hand_id() == 0, "pre-action already present -> no clean start");
+  }
+  {
+    // Unread bet: seat2's bet did not OCR -> no start_stack and no action for it.
+    HandTracker v;
+    TableState s = pf_base({"Jc", "Jd"});
+    s.seats[2].bet = std::nullopt;  // button's bet unread
+    v.observe(s);                   // still a clean start (others <= BB)
+    s.seats[1].in_hand = false; v.observe(s);  // SB folds; seat2 stays in, unread
+    CHECK(v.hand_id() == 1, "unread-bet seat still allows a clean start");
+    CHECK(!v.start_stacks()[2].has_value(), "unread seat has no start_stack");
+    CHECK(count_for_seat(v.actions(), 2) == 0, "unread seat gets no action");
   }
 
   if (failures == 0) {

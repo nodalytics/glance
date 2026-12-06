@@ -42,10 +42,19 @@ static int first_to_act(int street, const TableState& s) {
 }
 
 bool HandTracker::is_new_hand(const TableState& s) const {
-  if (!s.board.empty()) return false;  // a clean start has an empty board
+  if (!s.board.empty()) return false;     // a clean start has an empty board
   const std::vector<std::string> hero = hero_cards_of(s);
-  if (hero.empty()) return false;      // no hero cards read -> can't anchor a deal
-  return hero != hero_cards_;          // different hole cards => a new deal
+  if (hero.empty()) return false;         // no hero cards read -> can't anchor a deal
+  if (hero == hero_cards_) return false;  // same hole cards => same hand
+  // A clean start also means no voluntary action yet: no seat has put in more
+  // than the big blind. We'd otherwise join mid-hand and invent a history, so
+  // (when the big blind was read) treat an over-the-BB bet as a mid-hand join.
+  if (s.big_blind.has_value()) {
+    for (const Seat& seat : s.seats) {
+      if (seat.bet.has_value() && *seat.bet > *s.big_blind) return false;
+    }
+  }
+  return true;
 }
 
 void HandTracker::begin_hand(const TableState& s) {
