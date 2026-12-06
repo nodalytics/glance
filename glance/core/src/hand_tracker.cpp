@@ -31,8 +31,13 @@ static const Seat* seat_by_index(const TableState& s, int index) {
   return nullptr;
 }
 
-// Seat index first to act on a street: UTG (after the BB) preflop, the SB
-// postflop. Falls back to seat 0 when the button is unread.
+// Seat index first to act on a street, under the convention that increasing
+// seat index is the direction of play: SB = button+1, BB = button+2, UTG =
+// button+3 (preflop first actor); the SB acts first postflop. Falls back to
+// seat 0 when the button is unread. NOTE: this direction is an ASSUMPTION about
+// how the ACR mapping numbers seats around the table -- verify it against a
+// real/replayed ACR table before relying on the multi-action-per-frame ordering
+// it drives (increment 3). Single-action-per-frame attribution does not use it.
 static int first_to_act(int street, const TableState& s) {
   if (!s.dealer_position.has_value() || s.max_players <= 0) return 0;
   const int n = s.max_players;
@@ -42,10 +47,16 @@ static int first_to_act(int street, const TableState& s) {
 }
 
 bool HandTracker::is_new_hand(const TableState& s) const {
-  if (!s.board.empty()) return false;     // a clean start has an empty board
+  if (!s.board.empty()) return false;  // a clean start has an empty board
   const std::vector<std::string> hero = hero_cards_of(s);
-  if (hero.empty()) return false;         // no hero cards read -> can't anchor a deal
-  if (hero == hero_cards_) return false;  // same hole cards => same hand
+  if (hero.empty()) return false;      // no hero cards read -> can't anchor a deal
+  // Primary signal: the hero's hole cards differ from the tracked hand.
+  // Secondary signal: the board reset to empty after we had reached a later
+  // street -- a fresh deal even when the two hole-card strings happen to repeat
+  // (board only grows within a hand, so empty + past-preflop means a new deal).
+  const bool primary = (hero != hero_cards_);
+  const bool secondary = (hand_id_ != 0 && street_ >= 1);
+  if (!primary && !secondary) return false;
   // A clean start also means no voluntary action yet: no seat has put in more
   // than the big blind. We'd otherwise join mid-hand and invent a history, so
   // (when the big blind was read) treat an over-the-BB bet as a mid-hand join.
@@ -96,8 +107,9 @@ void HandTracker::observe(const TableState& s) {
   const int new_street = street_of(s.board);
   if (new_street > street_) {
     // Nobody bet the completed street => every seat still in it checked (emit
-    // clockwise from that street's first actor).
-    if (street_max_ <= 0.0) {
+    // clockwise from that street's first actor). Preflop is never a check-around
+    // (the blinds are forced), so only a completed postflop street qualifies.
+    if (street_ >= 1 && street_max_ <= 0.0) {
       const int first = first_to_act(street_, s);
       for (int k = 0; k < n; ++k) {
         const int idx = (first + k) % n;

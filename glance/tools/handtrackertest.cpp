@@ -77,8 +77,10 @@ static BettingAction A(int seat, int street, ActKind kind, std::optional<double>
   return BettingAction{seat, street, kind, to};
 }
 
-// A clean 3-max preflop baseline: button=seat2 (no blind), SB=seat1 (10),
-// BB=hero=seat0 (20). Nobody has acted yet; the blinds are the baseline bets.
+// A clean 3-max preflop baseline consistent with HandTracker's seat-rotation
+// convention (increasing seat index = order of play): button=seat2, SB=seat0
+// =hero (posts 10), BB=seat1 (posts 20). Nobody has acted; the blinds are the
+// baseline bets. (The convention is an assumption to verify against real ACR.)
 static TableState pf_base(std::vector<std::string> hero_cards) {
   TableState s;
   s.max_players = 3;
@@ -86,8 +88,8 @@ static TableState pf_base(std::vector<std::string> hero_cards) {
   s.big_blind = 20;
   s.dealer_position = 2;
   s.seats = {
-      mkseat(0, 280, 20, std::move(hero_cards)),  // BB / hero
-      mkseat(1, 290, 10),                         // SB
+      mkseat(0, 290, 10, std::move(hero_cards)),  // SB / hero
+      mkseat(1, 280, 20),                         // BB
       mkseat(2, 300, 0),                          // button
   };
   return s;
@@ -257,6 +259,54 @@ int main() {
     CHECK(v.hand_id() == 1, "unread-bet seat still allows a clean start");
     CHECK(!v.start_stacks()[2].has_value(), "unread seat has no start_stack");
     CHECK(count_for_seat(v.actions(), 2) == 0, "unread seat gets no action");
+  }
+
+  std::printf("handtrackertest: review fixes\n");
+  {
+    // F2: a limped pot whose blinds didn't OCR (street_max stays 0) must NOT be
+    // reported as a preflop check-around when the flop appears -- blinds are
+    // forced, so preflop is never a check-around.
+    HandTracker t;
+    TableState s = pf_base({"9h", "9d"});
+    s.seats[0].bet = std::nullopt;  // blinds unread this frame
+    s.seats[1].bet = std::nullopt;
+    s.seats[2].bet = std::nullopt;
+    t.observe(s);                   // clean start (no readable bet > BB)
+    s.board = {"2h", "7s", "Jd"};   // flop
+    t.observe(s);
+    int preflop_checks = 0;
+    for (const BettingAction& a : t.actions()) {
+      if (a.street == 0 && a.kind == ActKind::kCheck) ++preflop_checks;
+    }
+    CHECK(preflop_checks == 0, "no fabricated preflop check-around");
+  }
+  {
+    // F3: two hands in a row with identical hero hole cards -- the board
+    // resetting to empty still starts a new hand (pot-reset secondary signal).
+    HandTracker h;
+    TableState s = pf_base({"Ah", "Kd"});
+    h.observe(s);                                 // hand 1
+    s.seats[2].bet = 60;        h.observe(s);
+    s.seats[1].in_hand = false; h.observe(s);
+    s.seats[0].bet = 60;        h.observe(s);
+    s.board = {"2h", "7s", "Jd"}; s.seats[0].bet = 0; s.seats[2].bet = 0; h.observe(s);  // flop
+    CHECK(h.hand_id() == 1, "hand 1 in progress through the flop");
+    h.observe(pf_base({"Ah", "Kd"}));             // new deal, SAME hero cards
+    CHECK(h.hand_id() == 2, "duplicate hole cards -> still a new hand (board reset)");
+    CHECK(h.actions().empty(), "new hand cleared the prior hand's log");
+  }
+  {
+    // F1: a sparse poll catching two bet changes in one frame. After the button
+    // opens, the SB (seat0, first to act) 3-bets and the BB (seat1) cold-calls;
+    // the raise must land on the SB and the call on the BB (clockwise order).
+    HandTracker w;
+    TableState s = pf_base({"Kh", "Ks"});
+    w.observe(s);
+    s.seats[2].bet = 60; w.observe(s);                         // button opens to 60
+    s.seats[0].bet = 180; s.seats[1].bet = 180; w.observe(s);  // SB 3-bets, BB cold-calls (one frame)
+    const auto& acts = w.actions();
+    CHECK(has(acts, A(0, 0, ActKind::kRaise, 180)), "SB (first to act) gets the 3-bet raise");
+    CHECK(has(acts, A(1, 0, ActKind::kCall, 180)), "BB gets the cold-call");
   }
 
   if (failures == 0) {
