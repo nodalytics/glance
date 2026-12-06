@@ -8,28 +8,41 @@
 # Run from an ELEVATED PowerShell (the firewall rule needs admin):
 #   powershell -ep bypass -file //host.lan/data/research/windows-docker/oem/serve-glance-net.ps1
 # Optional: -Port 8099  -Mapping <unc-or-local path to a mapping json>
+#
+# SECURITY: glance's control routes (/click, /key, /sequence, /act_verify) inject
+# mouse+keyboard into THIS desktop and glance's server has no auth, so serving on
+# 0.0.0.0 is an UNAUTHENTICATED remote-input surface. Mitigations: the firewall
+# rule is scoped to private/docker source ranges ($RemoteIp) and the dockur VM
+# publishes no ports to the host beyond loopback. Adequate ONLY for a trusted
+# lab; before wider exposure add a shared-secret token to glance's control routes.
 param(
   [int]$Port = 8099,
-  [string]$Mapping = "\\host.lan\Data\glance\packages\acr\mappings\spinz3max.json"
+  [string]$Mapping = "\\host.lan\Data\glance\packages\acr\mappings\spinz3max.json",
+  [string]$RemoteIp = "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,20.20.20.0/24"
 )
 $ErrorActionPreference = "Continue"
 Write-Host "[serve-net] starting (port $Port)"
 
-# 1) Allow inbound TCP on the port (idempotent; needs admin).
+# 1) Allow inbound TCP on the port, scoped to private/docker sources (admin).
 $ruleName = "glance-$Port"
 cmd /c "netsh advfirewall firewall delete rule name=$ruleName" 2>&1 | Out-Null
-$fw = cmd /c "netsh advfirewall firewall add rule name=$ruleName dir=in action=allow protocol=TCP localport=$Port" 2>&1
-if ($LASTEXITCODE -eq 0) { Write-Host "[serve-net] firewall: inbound $Port allowed" }
+$fw = cmd /c "netsh advfirewall firewall add rule name=$ruleName dir=in action=allow protocol=TCP localport=$Port remoteip=$RemoteIp" 2>&1
+if ($LASTEXITCODE -eq 0) { Write-Host "[serve-net] firewall: inbound $Port allowed from $RemoteIp" }
 else { Write-Host "[serve-net] firewall rule FAILED (not elevated?) -- external connections may be dropped" }
 
-# 2) Locate glance.exe from the earlier Windows build (build-glance.ps1).
-$exe = Get-ChildItem C:\glance-src\glance\build -Recurse -Filter glance.exe -ErrorAction SilentlyContinue |
-       Sort-Object LastWriteTime -Descending | Select-Object -First 1
-if (-not $exe) {
-  $exe = Get-ChildItem C:\ -Recurse -Filter glance.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+# 2) Locate glance.exe in the known build output dirs (no full C:\ scan, which is
+#    slow and could pick an unexpected binary).
+$exe = $null
+foreach ($root in @((Join-Path $env:USERPROFILE 'glance-src'), 'C:\glance-src')) {
+  $build = Join-Path $root 'glance\build'
+  if (Test-Path $build) {
+    $exe = Get-ChildItem $build -Recurse -Filter glance.exe -ErrorAction SilentlyContinue |
+           Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($exe) { break }
+  }
 }
 if (-not $exe) {
-  Write-Host "[serve-net] NO glance.exe FOUND -- run build-glance.ps1 first"
+  Write-Host "[serve-net] NO glance.exe in %USERPROFILE%\glance-src or C:\glance-src -- run build-and-serve.ps1 first"
   Start-Sleep -Seconds 30
   exit 1
 }
