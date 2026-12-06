@@ -24,13 +24,22 @@ void HandTracker::begin_hand(const TableState& s) {
   ++hand_id_;
   actions_.clear();
   hero_cards_ = hero_cards_of(s);
-  start_stacks_.assign(static_cast<std::size_t>(s.max_players), std::nullopt);
+  const std::size_t n = static_cast<std::size_t>(s.max_players);
+  start_stacks_.assign(n, std::nullopt);
+  last_bet_.assign(n, 0.0);
+  in_hand_.assign(n, false);
+  street_max_ = 0.0;
   for (const Seat& seat : s.seats) {
     if (seat.index < 0 || seat.index >= s.max_players) continue;
+    const std::size_t i = static_cast<std::size_t>(seat.index);
+    in_hand_[i] = seat.in_hand;
+    const double bet = seat.bet.value_or(0.0);
+    last_bet_[i] = bet;
+    if (bet > street_max_) street_max_ = bet;
     // Pre-blind stack = what's behind now plus what's already in front (the
     // blind). Capture only when both numbers were actually read.
     if (seat.in_hand && seat.stack >= 0.0 && seat.bet.has_value()) {
-      start_stacks_[static_cast<std::size_t>(seat.index)] = seat.stack + *seat.bet;
+      start_stacks_[i] = seat.stack + *seat.bet;
     }
   }
 }
@@ -40,8 +49,34 @@ void HandTracker::observe(const TableState& s) {
     begin_hand(s);
     return;
   }
-  // Same hand, or a frame we cannot anchor to a clean start: Task 1 attributes
-  // no actions (per-frame attribution is added in later tasks).
+  if (hand_id_ == 0) return;  // no clean-started hand to attribute against
+
+  // Attribute each seat's change since the last frame to one betting action.
+  for (const Seat& seat : s.seats) {
+    if (seat.index < 0 || seat.index >= s.max_players) continue;
+    const std::size_t i = static_cast<std::size_t>(seat.index);
+
+    // A seat that was in the hand and no longer is has folded.
+    if (in_hand_[i] && !seat.in_hand) {
+      actions_.push_back(BettingAction{seat.index, 0, ActKind::kFold, std::nullopt});
+      in_hand_[i] = false;
+      continue;
+    }
+    if (!seat.in_hand || !seat.bet.has_value()) continue;  // out, or unread bet
+
+    const double cur = *seat.bet;
+    if (cur > last_bet_[i]) {
+      ActKind kind;
+      if (cur > street_max_) {
+        kind = (street_max_ <= 0.0) ? ActKind::kBet : ActKind::kRaise;
+        street_max_ = cur;
+      } else {
+        kind = ActKind::kCall;  // matched the current bet (or a short all-in call)
+      }
+      actions_.push_back(BettingAction{seat.index, 0, kind, cur});
+      last_bet_[i] = cur;
+    }
+  }
 }
 
 void HandTracker::reset() {

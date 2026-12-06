@@ -63,6 +63,36 @@ static TableState clean_preflop() {
   return s;
 }
 
+// Action equality for the assertions below (compares seat/street/kind/to).
+namespace glance {
+static bool operator==(const BettingAction& a, const BettingAction& b) {
+  if (a.seat != b.seat || a.street != b.street || a.kind != b.kind) return false;
+  if (a.to.has_value() != b.to.has_value()) return false;
+  if (a.to.has_value() && std::abs(*a.to - *b.to) > 1e-9) return false;
+  return true;
+}
+}  // namespace glance
+
+static BettingAction A(int seat, int street, ActKind kind, std::optional<double> to) {
+  return BettingAction{seat, street, kind, to};
+}
+
+// A clean 3-max preflop baseline: button=seat2 (no blind), SB=seat1 (10),
+// BB=hero=seat0 (20). Nobody has acted yet; the blinds are the baseline bets.
+static TableState pf_base(std::vector<std::string> hero_cards) {
+  TableState s;
+  s.max_players = 3;
+  s.small_blind = 10;
+  s.big_blind = 20;
+  s.dealer_position = 2;
+  s.seats = {
+      mkseat(0, 280, 20, std::move(hero_cards)),  // BB / hero
+      mkseat(1, 290, 10),                         // SB
+      mkseat(2, 300, 0),                          // button
+  };
+  return s;
+}
+
 int main() {
   std::printf("handtrackertest: new-hand detection + pre-blind stacks\n");
   {
@@ -82,6 +112,36 @@ int main() {
     t.observe(next);
     CHECK(t.hand_id() == 2, "new hole cards -> hand 2");
     CHECK(t.actions().empty(), "new hand clears the action log");
+  }
+
+  std::printf("handtrackertest: single-street attribution\n");
+  {
+    // Button (seat2) raises to 60, SB (seat1) folds, BB/hero (seat0) calls 60.
+    HandTracker t;
+    TableState f = pf_base({"Ah", "Kd"});
+    t.observe(f);                              // baseline: blinds only
+    f.seats[2].bet = 60;    t.observe(f);      // button raises to 60
+    f.seats[1].in_hand = false; t.observe(f);  // SB folds
+    f.seats[0].bet = 60;    t.observe(f);      // BB calls 60
+    const auto& acts = t.actions();
+    CHECK(acts.size() == 3, "scenario1: three actions");
+    CHECK(acts.size() == 3 && acts[0] == A(2, 0, ActKind::kRaise, 60), "seat2 raises to 60 preflop");
+    CHECK(acts.size() == 3 && acts[1] == A(1, 0, ActKind::kFold, {}), "seat1 folds");
+    CHECK(acts.size() == 3 && acts[2] == A(0, 0, ActKind::kCall, 60), "seat0 calls 60");
+  }
+  {
+    // 3-bet: seat2 opens to 60, seat0 (hero) re-raises to 180, seat2 calls 180.
+    HandTracker u;
+    TableState g = pf_base({"Qs", "Qd"});
+    u.observe(g);
+    g.seats[2].bet = 60;  u.observe(g);
+    g.seats[0].bet = 180; u.observe(g);
+    g.seats[2].bet = 180; u.observe(g);
+    const auto& bets = u.actions();
+    CHECK(bets.size() == 3, "scenario2: three actions");
+    CHECK(bets.size() == 3 && bets[0] == A(2, 0, ActKind::kRaise, 60), "open raise to 60");
+    CHECK(bets.size() == 3 && bets[1] == A(0, 0, ActKind::kRaise, 180), "3-bet to 180");
+    CHECK(bets.size() == 3 && bets[2] == A(2, 0, ActKind::kCall, 180), "call the 3-bet");
   }
 
   if (failures == 0) {

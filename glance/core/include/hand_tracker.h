@@ -55,6 +55,11 @@ class HandTracker {
   std::vector<std::string> hero_cards_;  // the tracked hand's hero hole cards
   std::vector<std::optional<double>> start_stacks_;
   std::vector<BettingAction> actions_;
+
+  // Per-seat tracking carried across frames (indexed by seat index).
+  std::vector<double> last_bet_;  // last-seen street bet for the seat
+  std::vector<bool> in_hand_;     // whether the seat is still in the hand
+  double street_max_ = 0.0;       // highest street bet seen on the current street
 };
 
 }  // namespace glance
