@@ -202,6 +202,7 @@ add_library(glance_core
   core/src/launch.cpp
   core/src/trace_logger.cpp
   core/src/slumbot_action.cpp
+  core/src/hand_tracker.cpp
   core/src/act_steps.cpp
   core/src/kestrel_provision.cpp
   core/src/tournament_hud.cpp
@@ -408,6 +409,16 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(glance-slumbottest PRIVATE -Wall -Wextra)
 endif()
 add_test(NAME slumbottest COMMAND glance-slumbottest)
+
+# HandTracker unit tests (tools/handtrackertest.cpp): synthetic TableState
+# sequences -> inferred betting action log + pre-blind stacks (hand_tracker.h).
+# Pure logic, so it needs no display and no tesseract and runs everywhere.
+add_executable(glance-handtrackertest tools/handtrackertest.cpp)
+target_link_libraries(glance-handtrackertest PRIVATE glance_core)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(glance-handtrackertest PRIVATE -Wall -Wextra)
+endif()
+add_test(NAME handtrackertest COMMAND glance-handtrackertest)
 
 # Trace-logger unit tests (tools/tracetest.cpp): the JSONL trace logger
 # (trace_logger.h) and its optional wiring into ControlService. Synthetic
