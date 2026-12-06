@@ -203,6 +203,7 @@ add_library(glance_core
   core/src/trace_logger.cpp
   core/src/slumbot_action.cpp
   core/src/hand_tracker.cpp
+  core/src/hand_tracker_json.cpp
   core/src/act_steps.cpp
   core/src/kestrel_provision.cpp
   core/src/tournament_hud.cpp

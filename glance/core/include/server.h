@@ -6,6 +6,8 @@
 #include <nlohmann/json.hpp>
 #include <opencv2/core.hpp>
 
+#include "hand_tracker.h"
+
 namespace glance {
 
 class TableScraper;
@@ -28,6 +30,9 @@ class ScreenshotService {
   cv::Mat frame_;
   nlohmann::json state_json_;
   bool has_state_ = false;
+  // Cross-frame betting tracker: observe() is fed each successful scrape so the
+  // state JSON can carry the synthesized action log + pre-blind stacks.
+  HandTracker tracker_;
 };
 
 }  // namespace glance

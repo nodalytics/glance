@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "hand_tracker.h"
+#include "hand_tracker_json.h"
 #include "scraper.h"
 
 using glance::ActKind;
@@ -307,6 +308,39 @@ int main() {
     const auto& acts = w.actions();
     CHECK(has(acts, A(0, 0, ActKind::kRaise, 180)), "SB (first to act) gets the 3-bet raise");
     CHECK(has(acts, A(1, 0, ActKind::kCall, 180)), "BB gets the cold-call");
+  }
+
+  std::printf("handtrackertest: JSON serialization (increment 2)\n");
+  {
+    // A preflop raise/fold/call serializes to the expected action array:
+    // 1-based seats (matching to_json), string kinds, int street, optional to.
+    HandTracker t;
+    TableState f = pf_base({"Ah", "Kd"});
+    t.observe(f);
+    f.seats[2].bet = 60;        t.observe(f);
+    f.seats[1].in_hand = false; t.observe(f);
+    f.seats[0].bet = 60;        t.observe(f);
+    nlohmann::json acts = actions_to_json(t.actions());
+    CHECK(acts.is_array() && acts.size() == 3, "json: three actions");
+    CHECK(acts.size() == 3 && acts[0]["seat"] == 3 && acts[0]["kind"] == "raise" &&
+              acts[0]["street"] == 0 && acts[0]["to"] == 60,
+          "json: action0 = seat3 raise to 60 preflop");
+    CHECK(acts.size() == 3 && acts[1]["seat"] == 2 && acts[1]["kind"] == "fold" &&
+              !acts[1].contains("to"),
+          "json: action1 = seat2 fold, no 'to'");
+    CHECK(acts.size() == 3 && acts[2]["seat"] == 1 && acts[2]["kind"] == "call" &&
+              acts[2]["to"] == 60,
+          "json: action2 = seat1 call to 60");
+
+    // attach_hand_log merges the log + pre-blind stacks into a serialized state.
+    nlohmann::json state = to_json(f);
+    attach_hand_log(state, t);
+    CHECK(state.contains("actions") && state["actions"].size() == 3, "attach: actions present");
+    bool hero_ss = false;
+    for (const nlohmann::json& sj : state["seats"]) {
+      if (sj["index"] == 1) hero_ss = sj.contains("start_stack") && sj["start_stack"] == 300.0;
+    }
+    CHECK(hero_ss, "attach: hero (seat1) start_stack = 300");
   }
 
   if (failures == 0) {

@@ -1,5 +1,6 @@
 #include "server.h"
 
+#include "hand_tracker_json.h"
 #include "image_io.h"
 #include "scraper.h"
 
@@ -21,7 +22,11 @@ bool ScreenshotService::update(const std::vector<unsigned char>& data) {
     return false;
   }
   frame_ = img;
+  // Feed the betting tracker this frame, then carry its cross-frame output
+  // (action log + pre-blind stacks) into the state JSON additively.
+  tracker_.observe(*state);
   state_json_ = to_json(*state);
+  attach_hand_log(state_json_, tracker_);
   has_state_ = true;
   return true;
 }
