@@ -50,6 +50,11 @@ flow:
 
 fields:                          # JSON pointers into glance's /grab reply {table_found, state:{…}}
   me: {value: 1}                 # the bot is seat 1 (engine index 0) in glance
+  # The hand id: the structured codec delimits and COUNTS hands by a changing
+  # hand id (see Kestrel session.cpp close_hand / testplatform.yaml `hand`), and
+  # does nothing while it is empty. glance's HandTracker numbers each clean-
+  # started hand (0 = none); without this the codec completes 0 hands.
+  hand: /state/hand_id
   # Pre-blind stacks: the structured codec derives every contribution from the
   # action log, so players.stack MUST be the START-of-hand (pre-blind) stack,
   # NOT the current stack (which already has blinds/bets removed). start_stack

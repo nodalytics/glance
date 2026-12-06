@@ -203,6 +203,44 @@ int main() {
     }
   }
 
+  std::printf("webtest: ScreenshotService::note_state feeds the tracker (review C1)\n");
+  {
+    // The grab path scrapes into the shared scraper, then the /grab reply asks
+    // the service for the tracked state. note_state() is the shared entry both
+    // /capture and /grab use to run the betting tracker and (re)build the state
+    // JSON, so a hand fed through it surfaces the action log + hand id and
+    // advances frame to frame (before this, only /capture ran the tracker, so a
+    // /grab-polling connector saw no action log -- review C1).
+    glance::ScreenshotService probe(nullptr);
+    auto seat = [](int idx, double stack, std::optional<double> bet,
+                   std::vector<std::string> cards, bool in_hand) {
+      glance::Seat s;
+      s.index = idx;
+      s.stack = stack;
+      s.bet = bet;
+      s.cards = std::move(cards);
+      s.in_hand = in_hand;
+      return s;
+    };
+    glance::TableState f;
+    f.max_players = 3;
+    f.small_blind = 10;
+    f.big_blind = 20;
+    f.dealer_position = 2;
+    f.seats = {seat(0, 290, 10, {"Ah", "Kd"}, true), seat(1, 280, 20, {}, true),
+               seat(2, 300, 0, {}, true)};
+    probe.note_state(f);  // clean preflop -> hand 1
+    CHECK(probe.has_state(), "note_state: has_state after a tracked frame");
+    CHECK(probe.state_json().value("hand_id", 0) == 1, "note_state: hand id surfaces (hand 1)");
+    CHECK(probe.state_json().contains("actions") && probe.state_json()["actions"].empty(),
+          "note_state: no actions at the clean start");
+    f.seats[2].bet = 60;  // button raises to 60
+    probe.note_state(f);
+    CHECK(probe.state_json()["actions"].size() == 1 &&
+              probe.state_json()["actions"][0]["kind"] == "raise",
+          "note_state: the action log advances across grab-path frames");
+  }
+
   std::printf("webtest: POST /recognize-card\n");
   {
     auto e = cli.Post("/recognize-card", "", "application/octet-stream");

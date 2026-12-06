@@ -65,6 +65,17 @@ bool HandTracker::is_new_hand(const TableState& s) const {
       if (seat.bet.has_value() && *seat.bet > *s.big_blind) return false;
     }
   }
+  // Secondary (board-reset) guard: a genuine fresh deal has only the blinds and
+  // antes in the pot. When the pot was read and clearly exceeds that, an empty
+  // board is a transient community-card misread mid-hand, not a new deal -- and
+  // starting a hand here would wipe the log and capture a fictitious pre-blind
+  // baseline (the anti-goal). The primary signal (hole cards changed) is not
+  // gated: changed hole cards are a new deal regardless of the pot.
+  if (secondary && !primary && s.total_pot.has_value() && s.big_blind.has_value()) {
+    const double forced =
+        s.small_blind.value_or(0.0) + *s.big_blind + s.ante.value_or(0.0);
+    if (*s.total_pot > forced + *s.big_blind) return false;  // beyond blinds -> not a fresh deal
+  }
   return true;
 }
 

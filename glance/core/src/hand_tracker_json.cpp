@@ -31,6 +31,10 @@ nlohmann::json actions_to_json(const std::vector<BettingAction>& actions) {
 }
 
 void attach_hand_log(nlohmann::json& j, const HandTracker& tracker) {
+  // The hand id delimits hands for a polling codec: Kestrel's structured codec
+  // counts a hand only when this value changes, and does nothing while it is
+  // empty. 0 means no clean-started hand is being tracked.
+  j["hand_id"] = tracker.hand_id();
   j["actions"] = actions_to_json(tracker.actions());
   const std::vector<std::optional<double>>& ss = tracker.start_stacks();
   if (!j.contains("seats") || !j["seats"].is_array()) return;

@@ -98,6 +98,10 @@ void ControlRoutes::install(httplib::Server& srv) {
     }
     nlohmann::json out;
     out["table_found"] = found;
+    // The grab was scraped by ControlService into the shared scraper; run that
+    // fresh state through the service so the reply carries the tracked action
+    // log + pre-blind stacks + hand id (not a stale /capture cache) -- review C1.
+    if (found && scraper_->last_state()) service_->note_state(*scraper_->last_state());
     if (found && service_->has_state()) out["state"] = service_->state_json();
     res.set_content(out.dump(), "application/json");
   });

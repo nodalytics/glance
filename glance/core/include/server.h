@@ -21,6 +21,11 @@ class ScreenshotService {
   // Accept raw image bytes, decode, and (re)parse the table state.
   // Returns false when the bytes do not decode or the table is not found.
   bool update(const std::vector<unsigned char>& data);
+  // Record an already-scraped table state: feed the betting tracker and rebuild
+  // the state JSON with the synthesized action log + pre-blind stacks. Shared by
+  // the /capture path (update) and the /grab path (where ControlService has
+  // already scraped the grabbed frame), so both carry the tracked state.
+  void note_state(const TableState& state);
   bool has_state() const { return has_state_; }
   const nlohmann::json& state_json() const { return state_json_; }
   const cv::Mat& last_frame() const { return frame_; }

@@ -341,6 +341,58 @@ int main() {
       if (sj["index"] == 1) hero_ss = sj.contains("start_stack") && sj["start_stack"] == 300.0;
     }
     CHECK(hero_ss, "attach: hero (seat1) start_stack = 300");
+
+    // The hand id travels in the JSON: Kestrel's structured codec delimits and
+    // counts hands by a changing hand id (connector `hand:`), so a missing or
+    // static id leaves it unable to close a hand (hands:0).
+    CHECK(state.contains("hand_id") && state["hand_id"] == t.hand_id() && t.hand_id() >= 1,
+          "attach: hand_id present and matches the tracker");
+    HandTracker none;
+    nlohmann::json no_hand = to_json(pf_base({"Ah", "Kd"}));
+    attach_hand_log(no_hand, none);
+    CHECK(no_hand.value("hand_id", -1) == 0 && no_hand["actions"].empty(),
+          "attach: no tracked hand -> hand_id 0, empty actions");
+  }
+
+  std::printf("handtrackertest: new-hand guard (review I2)\n");
+  {
+    // I2: a transient empty board mid-hand (a one-frame community-card misread)
+    // must NOT be read as a fresh deal. A real deal has only the blinds in the
+    // pot; a mid-hand frame's pot is far larger. Same hero cards (secondary,
+    // board-reset path), current street bets 0 (so the over-BB guard can't help).
+    HandTracker t;
+    TableState s = pf_base({"Ah", "Kd"});
+    s.total_pot = 30;            // deal: sb10 + bb20
+    t.observe(s);                // hand 1
+    s.seats[2].bet = 60;        t.observe(s);
+    s.seats[1].in_hand = false; t.observe(s);
+    s.seats[0].bet = 60;        t.observe(s);
+    s.board = {"2h", "7s", "Jd"}; s.seats[0].bet = 0; s.seats[2].bet = 0; s.total_pot = 150; t.observe(s);
+    CHECK(t.hand_id() == 1, "I2: hand 1 through the flop");
+    const std::size_t log_len = t.actions().size();
+    TableState misread = s;
+    misread.board.clear();        // community cards failed to recognize this frame
+    misread.seats[0].bet = 0; misread.seats[2].bet = 0;  // between streets, no current bets
+    misread.total_pot = 150;      // pot still reflects the live hand
+    t.observe(misread);
+    CHECK(t.hand_id() == 1, "I2: empty board with a big pot is NOT a new deal");
+    CHECK(t.actions().size() == log_len, "I2: the action log is preserved (not wiped)");
+  }
+  {
+    // I2 complement: a genuine new deal (pot back to the blinds) still anchors a
+    // new hand even when the hero's hole cards repeat -- the guard is not so
+    // broad that it suppresses real deals.
+    HandTracker t;
+    TableState s = pf_base({"Ah", "Kd"});
+    s.total_pot = 30;
+    t.observe(s);                                   // hand 1
+    s.seats[2].bet = 60; t.observe(s);
+    s.board = {"2h", "7s", "Jd"}; s.seats[0].bet = 0; s.seats[2].bet = 0; s.total_pot = 90; t.observe(s);
+    CHECK(t.hand_id() == 1, "I2: hand 1 reaches the flop");
+    TableState deal2 = pf_base({"Ah", "Kd"});       // new deal, SAME hero cards
+    deal2.total_pot = 30;                           // pot back to the blinds
+    t.observe(deal2);
+    CHECK(t.hand_id() == 2, "I2: real new deal (pot ~ blinds) still anchors despite duplicate cards");
   }
 
   if (failures == 0) {

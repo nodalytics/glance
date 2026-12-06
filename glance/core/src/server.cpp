@@ -22,13 +22,17 @@ bool ScreenshotService::update(const std::vector<unsigned char>& data) {
     return false;
   }
   frame_ = img;
+  note_state(*state);
+  return true;
+}
+
+void ScreenshotService::note_state(const TableState& state) {
   // Feed the betting tracker this frame, then carry its cross-frame output
-  // (action log + pre-blind stacks) into the state JSON additively.
-  tracker_.observe(*state);
-  state_json_ = to_json(*state);
+  // (action log + pre-blind stacks + hand id) into the state JSON additively.
+  tracker_.observe(state);
+  state_json_ = to_json(state);
   attach_hand_log(state_json_, tracker_);
   has_state_ = true;
-  return true;
 }
 
 }  // namespace glance
