@@ -1,0 +1,86 @@
+# glance-table-actionlog — STRUCTURED connector that feeds Kestrel the betting
+# ACTION LOG glance now synthesizes, so the codec can reconstruct and COMPLETE
+# hands (hands > 0), not just observe them.
+#
+# Why this exists: the structured codec rebuilds each hand from an action
+# history plus PRE-BLIND stacks (see Kestrel's connectors/testplatform.yaml /
+# pokerpi.yaml, which map `/action_log`). The original glance-table.yaml maps
+# only a per-frame snapshot (current stacks, current pot), so Kestrel polls
+# cleanly (errors:0) but completes 0 hands — it has no hand to reconstruct.
+# glance's HandTracker (core/hand_tracker.h) now infers the action log from the
+# scrape progression and emits it additively in /state (and the /grab reply):
+#   /state/actions         = [{seat, street, kind, to?}, ...]  (seat 1-based)
+#   /state/seats/<i>/start_stack = that seat's PRE-BLIND stack
+# This connector wires those two, leaving glance-table.yaml unchanged.
+#
+# Division of labour is identical to glance-table.yaml: glance = eyes+hands,
+# Kestrel = brain. glance re-grabs + re-parses on every poll; the tracker is
+# stateful across polls, so the action log grows as the hand plays.
+#
+# Run (glance serving the ACR package, a table anchored, hero seen from a CLEAN
+# preflop so the tracker starts a hand):
+#   glance serve --package acr
+#   kestreld play research/kestrel/glance-table-actionlog.yaml --hands 100 --out sessions/glance
+#
+# STATUS / GATE: the per-frame wiring + the action-log synthesis are done and
+# unit-tested, but a hands>0 loop proof needs a real hand to PROGRESS through
+# glance — either a live ACR table (real money; not run here) or a captured
+# multi-frame single-hand sequence replayed through /capture. `kestreld check`
+# against this file validates the mapping once the Kestrel container is up.
+name: glance-table-actionlog
+game: {variant: nlhe, players: 9, format: tournament}   # 9-max model; plays 2..9 seated
+codec: structured
+
+transport:
+  base_url: http://127.0.0.1:8000/     # glance serve default (ServeOptions.port = 8000)
+  rate_limit_per_s: 0                  # local tool
+  poll_ms: 250                         # poll a few x/s; the tracker needs frequent polls
+                                       # to catch each action (see hand_tracker.h)
+
+routes:
+  state: {method: POST, path: grab}    # fresh grab + parse on each poll
+  act:   {method: POST, path: act_verify, request: {body: {action: "${action}", amount: "${num:amount}"}}}
+
+flow:
+  start: state
+  state: state
+  act: act
+
+# no `session:` — glance's native plane is tokenless.
+
+fields:                          # JSON pointers into glance's /grab reply {table_found, state:{…}}
+  me: {value: 1}                 # the bot is seat 1 (engine index 0) in glance
+  # The hand id: the structured codec delimits and COUNTS hands by a changing
+  # hand id (see Kestrel session.cpp close_hand / testplatform.yaml `hand`), and
+  # does nothing while it is empty. glance's HandTracker numbers each clean-
+  # started hand (0 = none); without this the codec completes 0 hands.
+  hand: /state/hand_id
+  # Pre-blind stacks: the structured codec derives every contribution from the
+  # action log, so players.stack MUST be the START-of-hand (pre-blind) stack,
+  # NOT the current stack (which already has blinds/bets removed). start_stack
+  # is absent until the tracker anchors a clean hand — then the codec plays.
+  players: {at: /state/seats, items: {id: /index, stack: /start_stack}}
+  button: /state/dealer          # seat holding the button
+  to_act: /state/my_turn         # true when it is the bot's turn
+  hole: /state/my_cards          # the bot's hole cards
+  board: /state/board            # community cards
+  pot: /state/pot                # total pot (table chips)
+  # THE ACTION LOG — the point of this connector. Each item is one voluntary
+  # betting action (blinds are posted by the codec from sb/bb + button, so they
+  # are NOT in the log). street is the integer 0=preflop..3=river; kind is
+  # fold/check/call/bet/raise; to is the street total the actor is in for.
+  actions: {at: /state/actions, items: {player: /seat, street: /street, kind: /kind, to: /to}}
+  # --- tournament / MTT field state (absent until glance scrapes the tournament UI)
+  sb: /state/sb
+  bb: /state/bb
+  ante: /state/ante
+  players_left: /state/players_left
+  payouts: /state/payouts
+  finished: /state/finished
+  place: /state/place
+  prize: /state/prize
+  error: /error
+
+answer:                          # how a move is sent in the act route
+  actions: {fold: fold, check: check, call: call, raise: raise, allin: allin}
+  amount: to                     # to: the street total after the raise (table chips); scale 1

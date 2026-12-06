@@ -1,5 +1,7 @@
 #pragma once
 
+#include <mutex>
+
 #include <httplib.h>
 
 #include "control_service.h"
@@ -30,6 +32,11 @@ class ControlRoutes {
   ScreenshotService* service_;
   TableScraper* scraper_;
   ControlService* ctrl_;
+  // Serializes the scrape-bearing handlers (/capture, /grab, /act_verify): the
+  // shared TableScraper is not thread-safe, so two concurrent requests must not
+  // scrape at once (and the grab path must read scraper_->last_state() before
+  // another scrape rebinds it) -- review SEC-1.
+  std::mutex io_mu_;
 };
 
 }  // namespace glance

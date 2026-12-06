@@ -16,8 +16,10 @@
 #include <filesystem>
 #include <fstream>
 #include <random>
+#include <atomic>
 #include <string>
 #include <thread>
+#include <type_traits>
 #include <vector>
 
 #include <httplib.h>
@@ -200,6 +202,96 @@ int main() {
       std::vector<unsigned char> png(f->body.begin(), f->body.end());
       cv::Mat back = glance::decode_image(png, /*color=*/true);
       CHECK(back.cols == 160 && back.rows == 120, "the served frame has the captured size");
+    }
+  }
+
+  std::printf("webtest: ScreenshotService::note_state feeds the tracker (review C1)\n");
+  {
+    // The grab path scrapes into the shared scraper, then the /grab reply asks
+    // the service for the tracked state. note_state() is the shared entry both
+    // /capture and /grab use to run the betting tracker and (re)build the state
+    // JSON, so a hand fed through it surfaces the action log + hand id and
+    // advances frame to frame (before this, only /capture ran the tracker, so a
+    // /grab-polling connector saw no action log -- review C1).
+    glance::ScreenshotService probe(nullptr);
+    auto seat = [](int idx, double stack, std::optional<double> bet,
+                   std::vector<std::string> cards, bool in_hand) {
+      glance::Seat s;
+      s.index = idx;
+      s.stack = stack;
+      s.bet = bet;
+      s.cards = std::move(cards);
+      s.in_hand = in_hand;
+      return s;
+    };
+    glance::TableState f;
+    f.max_players = 3;
+    f.small_blind = 10;
+    f.big_blind = 20;
+    f.dealer_position = 2;
+    f.seats = {seat(0, 290, 10, {"Ah", "Kd"}, true), seat(1, 280, 20, {}, true),
+               seat(2, 300, 0, {}, true)};
+    probe.note_state(f);  // clean preflop -> hand 1
+    CHECK(probe.has_state(), "note_state: has_state after a tracked frame");
+    CHECK(probe.state_json().value("hand_id", 0) == 1, "note_state: hand id surfaces (hand 1)");
+    CHECK(probe.state_json().contains("actions") && probe.state_json()["actions"].empty(),
+          "note_state: no actions at the clean start");
+    f.seats[2].bet = 60;  // button raises to 60
+    probe.note_state(f);
+    CHECK(probe.state_json()["actions"].size() == 1 &&
+              probe.state_json()["actions"][0]["kind"] == "raise",
+          "note_state: the action log advances across grab-path frames");
+
+    // SEC-1: state_json() returns an INDEPENDENT snapshot (by value), not a live
+    // reference into the service's state -- so a reader (GET /state, /frame.png)
+    // is never looking at state another thread is rebuilding in note_state().
+    // Bind a reference directly to the return: with a by-value return this is a
+    // lifetime-extended copy and stays put; a `const&` return would alias the
+    // member and change under a later note_state (the race this fix removes).
+    static_assert(std::is_same<decltype(probe.state_json()), nlohmann::json>::value,
+                  "state_json() must return by value (an independent snapshot)");
+    const nlohmann::json& snap = probe.state_json();
+    const int snap_hand = snap.value("hand_id", -1);
+    glance::TableState nf;
+    nf.max_players = 3;
+    nf.small_blind = 10;
+    nf.big_blind = 20;
+    nf.dealer_position = 2;
+    nf.seats = {seat(0, 290, 10, {"2c", "7d"}, true), seat(1, 280, 20, {}, true),
+                seat(2, 300, 0, {}, true)};  // a NEW deal (different hero cards)
+    probe.note_state(nf);
+    CHECK(probe.state_json().value("hand_id", 0) == snap_hand + 1,
+          "note_state: a new deal advances the hand id");
+    CHECK(snap.value("hand_id", -1) == snap_hand,
+          "state_json() is an independent snapshot, not a live reference (SEC-1)");
+
+    // Concurrency smoke: readers call state_json()/has_state() while writers
+    // call note_state(). With the lock this neither deadlocks, crashes, nor
+    // tears a read, and the final state is intact; under a thread sanitizer it
+    // is clean. (A no-crash/no-tear check under a normal build.)
+    {
+      std::atomic<bool> stop{false};
+      std::atomic<long> good_reads{0};
+      std::vector<std::thread> readers;
+      for (int i = 0; i < 3; ++i) {
+        readers.emplace_back([&]() {
+          while (!stop) {
+            nlohmann::json s = probe.state_json();
+            if (probe.has_state() && s.contains("hand_id")) ++good_reads;
+          }
+        });
+      }
+      std::vector<std::thread> writers;
+      for (int i = 0; i < 3; ++i) {
+        writers.emplace_back([&]() {
+          for (int k = 0; k < 1500; ++k) probe.note_state((k & 1) ? f : nf);
+        });
+      }
+      for (auto& t : writers) t.join();  // writers finish their fixed work
+      stop = true;                       // then release the readers
+      for (auto& t : readers) t.join();
+      CHECK(good_reads > 0 && probe.has_state(),
+            "concurrent readers + writers: no crash/tear, state intact (SEC-1)");
     }
   }
 

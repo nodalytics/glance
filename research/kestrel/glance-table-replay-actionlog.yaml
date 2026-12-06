@@ -1,0 +1,51 @@
+# glance-table-replay-actionlog — REPLAY/harness connector proving the action-log
+# loop completes hands (hands>0), offline, with no live table and no real money.
+#
+# Like glance-table-replay.yaml (flat GET /state, docker-bridge base_url) but it
+# also reads the pieces glance now emits so Kestrel's structured codec can
+# reconstruct AND COUNT hands:
+#   hand:              /hand_id        (the codec delimits/counts hands by this)
+#   players.stack:     /start_stack    (pre-blind stacks; the codec derives pot)
+#   actions:           /actions        ({seat,street,kind,to}; blinds skipped)
+#
+# It polls GET /state (the last state glance built) with FLAT pointers (no /state
+# wrapper), so a harness can drive the hand by POSTing frames to glance /capture
+# OR a replay server can serve the frames directly. Used by the proof harness in
+# research/kestrel/actionlog-proof/ to show hands>0 against the real kestreld.
+name: glance-table-replay-actionlog
+game: {variant: nlhe, players: 9, format: tournament}
+codec: structured
+
+transport:
+  base_url: http://172.19.0.1:8099/    # kestrel_default bridge gateway = the lab host
+  rate_limit_per_s: 0
+  poll_ms: 50
+
+routes:
+  state: {method: GET, path: state}
+  act:   {method: POST, path: act_verify, request: {body: {action: "${action}", amount: "${num:amount}"}}}
+
+flow:
+  start: state
+  state: state
+  act: act
+
+fields:                          # FLAT pointers into glance's /state reply
+  me: {value: 1}
+  hand: /hand_id                 # the hand id -- the codec counts a hand when this changes
+  players: {at: /seats, items: {id: /index, stack: /start_stack}}   # pre-blind stacks
+  button: /dealer
+  to_act: /my_turn
+  hole: /my_cards
+  board: /board
+  pot: /pot
+  actions: {at: /actions, items: {player: /seat, street: /street, kind: /kind, to: /to}}
+  sb: /sb
+  bb: /bb
+  ante: /ante
+  finished: /finished
+  error: /error
+
+answer:
+  actions: {fold: fold, check: check, call: call, raise: raise, allin: allin}
+  amount: to
