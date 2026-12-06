@@ -98,6 +98,10 @@ The first three all work today (1–2 are a client script away; 3 is a one-line
   understanding and operating any desktop app (direction, not built yet).
 - [acr.md](../research/acr.md) — the complete ACR Poker technique: anchor, crop, template
   matching, OCR, the mapping-JSON contract, and how to produce template PNGs.
+- [kestrel-integration.md](kestrel-integration.md) — how to pair glance with
+  **Kestrel** (the decision brain) over a connector YAML: build + serve glance
+  (Windows-first, the ACR deployment), the connector files, the Docker
+  networking, and an offline-proof-first quickstart.
 
 ## Where glance is today
 
