@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 #include <nlohmann/json.hpp>
@@ -26,12 +27,18 @@ class ScreenshotService {
   // the /capture path (update) and the /grab path (where ControlService has
   // already scraped the grabbed frame), so both carry the tracked state.
   void note_state(const TableState& state);
-  bool has_state() const { return has_state_; }
-  const nlohmann::json& state_json() const { return state_json_; }
-  const cv::Mat& last_frame() const { return frame_; }
+  bool has_state() const;
+  // Return COPIES under the lock, never references into the members: a reader
+  // (GET /state, /frame.png) must not observe state that update()/note_state()
+  // is concurrently rebuilding (review SEC-1).
+  nlohmann::json state_json() const;
+  cv::Mat last_frame() const;
 
  private:
+  // Assumes mu_ is held: run the tracker and rebuild state_json_ from `state`.
+  void note_state_locked(const TableState& state);
   TableScraper* scraper_;
+  mutable std::mutex mu_;  // guards frame_, state_json_, has_state_, tracker_
   cv::Mat frame_;
   nlohmann::json state_json_;
   bool has_state_ = false;

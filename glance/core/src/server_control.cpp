@@ -38,6 +38,7 @@ void ControlRoutes::install(httplib::Server& srv) {
   // the control's input-space reference so later /click coordinates and
   // action clicks are interpreted against THIS capture.
   srv.Post("/capture", [this](const httplib::Request& req, httplib::Response& res) {
+    std::lock_guard<std::mutex> io(io_mu_);  // serialize scraper access (SEC-1)
     const std::vector<unsigned char> img(req.body.begin(), req.body.end());
     if (!service_->update(img)) {
       res.set_content(error_res("could not decode image or table not found").dump(),
@@ -57,6 +58,7 @@ void ControlRoutes::install(httplib::Server& srv) {
   //                                    (400 when the mapping has none)
   // 200: {"table_found": bool, "state"?: {...}}  422: {"error": ...}
   srv.Post("/grab", [this](const httplib::Request& req, httplib::Response& res) {
+    std::lock_guard<std::mutex> io(io_mu_);  // serialize scraper access (SEC-1)
     nlohmann::json j;
     try {
       j = req.body.empty() ? nlohmann::json::object() : nlohmann::json::parse(req.body);
@@ -101,7 +103,12 @@ void ControlRoutes::install(httplib::Server& srv) {
     // The grab was scraped by ControlService into the shared scraper; run that
     // fresh state through the service so the reply carries the tracked action
     // log + pre-blind stacks + hand id (not a stale /capture cache) -- review C1.
-    if (found && scraper_->last_state()) service_->note_state(*scraper_->last_state());
+    // Copy last_state() into a local while we hold io_mu_ (no other scrape can
+    // rebind it under us), then build the tracked state -- review SEC-1.
+    if (found && scraper_->last_state()) {
+      const TableState scraped = *scraper_->last_state();
+      service_->note_state(scraped);
+    }
     if (found && service_->has_state()) out["state"] = service_->state_json();
     res.set_content(out.dump(), "application/json");
   });
@@ -248,6 +255,7 @@ void ControlRoutes::install(httplib::Server& srv) {
   //   repeat (e.g. a client driving frames via /capture) — re-POST the frame.
   // 400 bad body, 422 the action could not be performed.
   srv.Post("/act_verify", [this](const httplib::Request& req, httplib::Response& res) {
+    std::lock_guard<std::mutex> io(io_mu_);  // serialize scraper access (SEC-1)
     nlohmann::json j;
     try {
       j = req.body.empty() ? nlohmann::json::object() : nlohmann::json::parse(req.body);
