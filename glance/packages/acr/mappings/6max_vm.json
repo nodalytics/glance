@@ -6,8 +6,8 @@
   "template_threshold": 0.5,
   "max_players": 6,
   "card_vision": {
-    "suit_templates": "cards/suits_vm",
-    "rank_templates": "cards/ranks_vm",
+    "suit_templates": "cards/suits_6max",
+    "rank_templates": "cards/ranks_6max",
     "profile": "simulator",
     "occupancy": true,
     "rank_floor": 0.80
