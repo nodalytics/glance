@@ -131,12 +131,20 @@ std::optional<double> parse_ocr_number_text(const std::string& text) {
         digits.push_back(c);
       }
     }
-  } else if (last_comma != std::string::npos) {
+  } else if (last_comma != std::string::npos || last_dot != std::string::npos) {
+    // Exactly one kind of separator. Decide thousands vs decimal from the digit
+    // grouping (2+ groups, a 1-3 digit lead then 3-digit groups -> thousands,
+    // dropped; anything else -> a decimal mark). The same test is applied to a
+    // lone '.' as to a ',', because low-res OCR of the white felt pot often
+    // renders a thousands comma as a period ("47,500" -> "47.500"); without
+    // this that read collapses to 47.5. Genuine decimals ("243.50", "11.40",
+    // "15.47") have a 2-digit tail, so they stay decimals.
+    const char sep = (last_comma != std::string::npos) ? ',' : '.';
     bool thousands = true;
     int groups = 0;
     std::size_t start = 0;
     for (std::size_t i = 0; i <= raw.size(); ++i) {
-      if (i != raw.size() && raw[i] != ',') continue;
+      if (i != raw.size() && raw[i] != sep) continue;
       const std::size_t len = i - start;
       if (len == 0 || (groups == 0 && len > 3) || (groups > 0 && len != 3)) thousands = false;
       start = i + 1;
@@ -144,7 +152,7 @@ std::optional<double> parse_ocr_number_text(const std::string& text) {
     }
     if (groups < 2) thousands = false;
     for (char c : raw) {
-      if (c == ',') {
+      if (c == sep) {
         if (!thousands) digits.push_back('.');
       } else {
         digits.push_back(c);
@@ -191,10 +199,11 @@ bool ocr_available() {
 #endif
 }
 
-cv::Mat prepare_for_ocr(const cv::Mat& region) {
-  if (region.empty()) return region;
+namespace {
+// Shared front half of both OCR preps: enlarge to a fixed width (stable OCR
+// across table skins) and grayscale.
+cv::Mat ocr_gray_300(const cv::Mat& region) {
   cv::Mat out;
-  // Enlarge to a fixed width for stable OCR across table skins.
   if (region.cols != 300) {
     double scale = 300.0 / static_cast<double>(region.cols);
     cv::resize(region, out, cv::Size(300, cvRound(region.rows * scale)), 0, 0, cv::INTER_CUBIC);
@@ -202,10 +211,33 @@ cv::Mat prepare_for_ocr(const cv::Mat& region) {
     out = region.clone();
   }
   if (out.channels() > 1) cv::cvtColor(out, out, cv::COLOR_BGR2GRAY);
+  return out;
+}
+}  // namespace
+
+cv::Mat prepare_for_ocr(const cv::Mat& region) {
+  if (region.empty()) return region;
+  cv::Mat out = ocr_gray_300(region);
   cv::Mat bin;
   cv::threshold(out, bin, 76, 255, cv::THRESH_BINARY_INV);
   // Fallback for low-contrast text regions.
   if (cv::mean(bin).val[0] < 10.0) cv::threshold(out, bin, 125, 255, cv::THRESH_BINARY_INV);
+  return bin;
+}
+
+cv::Mat prepare_for_ocr_otsu(const cv::Mat& region) {
+  if (region.empty()) return region;
+  cv::Mat out = ocr_gray_300(region);
+  cv::Mat bin;
+  // Otsu finds the text/background split per region, so light text on the green
+  // felt (the pot) binarizes to black glyphs on a white field just like dark-
+  // plate stack text. The fixed 76/125 thresholds of prepare_for_ocr drop
+  // white-on-green pot digits (all black) or thin decimal dots ("15.47" ->
+  // "1547"). INV because table text is always the brighter cluster. Used for
+  // the number regions (stacks/pot/bets); the small HUD title bar keeps the
+  // fixed threshold, which Otsu reads worse (it merges thin digits, e.g.
+  // "2,500" -> "500").
+  cv::threshold(out, bin, 0, 255, cv::THRESH_BINARY_INV | cv::THRESH_OTSU);
   return bin;
 }
 

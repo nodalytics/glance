@@ -823,6 +823,12 @@ int main(int argc, char** argv) {
   expect_num("1.200,50", "1.200,50", 1200.5);
   expect_num("12,5", "12,5", 12.5);
   expect_num("1200B", "1200B", 1200.0);
+  // A lone '.' with a 3-digit tail is a thousands separator OCR misread from a
+  // comma ("47,500" -> "47.500"); a 2-digit tail stays a decimal ("243.50").
+  expect_num("47.500", "47.500", 47500.0);
+  expect_num("1.200", "1.200", 1200.0);
+  expect_num("243.50 stays decimal", "243.50", 243.5);
+  expect_num("11.40 stays decimal", "11.40", 11.4);
   CHECK(!glance::parse_ocr_number_text("-5").has_value(), "ocr text rejects a minus");
   CHECK(!glance::parse_ocr_number_text("abc").has_value(), "ocr text rejects non-numeric");
   CHECK(!glance::parse_ocr_number_text("1.2.3").has_value(), "ocr text rejects an extra dot");
