@@ -1,0 +1,34 @@
+{
+  "name": "acr-6max-vm",
+  "crop": { "x": 1278, "y": 796 },
+  "topleft": "templates/vm_anchor.png",
+  "anchor_threshold": 0.15,
+  "template_threshold": 0.5,
+  "max_players": 6,
+  "card_vision": {
+    "suit_templates": "cards/suits_6max",
+    "rank_templates": "cards/ranks_6max",
+    "profile": "simulator",
+    "occupancy": true,
+    "rank_floor": 0.80
+  },
+  "cards": {
+    "board1": [ 428, 314, 514, 430 ],
+    "board2": [ 518, 314, 606, 430 ],
+    "board3": [ 610, 314, 700, 430 ],
+    "board4": [ 683, 314, 767, 430 ],
+    "board5": [ 768, 314, 852, 430 ],
+    "my1": [ 594, 550, 660, 620 ],
+    "my2": [ 656, 548, 728, 620 ]
+  },
+  "stacks": {
+    "pot": [ 600, 431, 688, 449 ],
+    "p1": [ 321, 594, 411, 616 ],
+    "p2": [ 224, 242, 314, 264 ],
+    "p3": [ 596, 181, 686, 203 ],
+    "p4": [ 963, 242, 1053, 264 ],
+    "p5": [ 869, 594, 959, 616 ],
+    "p6": [ 642, 653, 714, 676 ]
+  },
+  "window_title": "Hold'em"
+}

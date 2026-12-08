@@ -42,8 +42,15 @@ std::vector<OcrWord> ocr_words(const cv::Mat& image, int psm, const std::string&
 // True when OCR support was compiled in and the tesseract binary is present.
 bool ocr_available();
 
-// Pre-process an OCR region: enlarge to a fixed width, grayscale,
-// binarize. Returns the transformed copy.
+// Pre-process an OCR region: enlarge to a fixed width, grayscale, binarize at
+// a fixed threshold. Tuned for dark-plate text (seat stacks, the HUD title
+// bar). Returns the transformed copy.
 cv::Mat prepare_for_ocr(const cv::Mat& region);
+
+// Same enlarge+grayscale, but Otsu binarization: adapts the threshold per
+// region so light digits on the green felt (the pot) read as well as dark-
+// plate text. Use for single-number regions (pot/stacks/bets), not the small
+// HUD title bar (Otsu merges its thin digits).
+cv::Mat prepare_for_ocr_otsu(const cv::Mat& region);
 
 }  // namespace glance

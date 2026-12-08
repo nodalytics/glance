@@ -343,7 +343,10 @@ std::optional<TableState> TableScraper::scrape(const cv::Mat& screenshot) {
       const int rw = s.x2 - s.x1, rh = s.y2 - s.y1;
       if (rw <= 0 || rh <= 0) continue;
       regions.push_back({s.key, Rect{s.x1, s.y1, s.x2, s.y2}});
-      cv::Mat prep = prepare_for_ocr(window(cv::Rect(s.x1, s.y1, rw, rh)));
+      // Otsu prep: these number regions include the pot, whose white digits sit
+      // on the green felt where the fixed threshold fails. The HUD title bar
+      // below keeps the fixed prepare_for_ocr.
+      cv::Mat prep = prepare_for_ocr_otsu(window(cv::Rect(s.x1, s.y1, rw, rh)));
       if (prep.empty() || prep.cols <= 0 || prep.rows <= 0) continue;
       const bool is_name = s.key.size() > 5 && s.key.compare(s.key.size() - 5, 5, "_name") == 0;
       const std::string whitelist =
