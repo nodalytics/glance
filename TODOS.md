@@ -1,0 +1,101 @@
+# glance — open work (TODOs)
+
+_Last updated: 2026-12-16._
+
+glance is the eyes+hands (screen-scrape + control); **Kestrel** is the poker
+brain. They pair over YAML connector files. glance already **reads** a table
+(seats, board all five streets, pot, stage, hero cards) and can **act**
+(fold/call/sized raise) on calibrated mappings. What's left is mostly about
+**advancing a live hand end-to-end hands-off**, calibrating the autonomous
+navigation, and hardening before anything runs outside a trusted lab.
+
+North star (keep in mind for every item): glance should operate *any* desktop
+app without per-app mapping. Prefer fixes that generalize (template-free
+recognition, generic control primitives, verify-after-act) over ACR special
+cases.
+
+---
+
+## 1. Live hands-off play (glance ↔ Kestrel) — the current goal
+
+- [ ] **Synthesize an action log from frame deltas.** This is the core gap.
+      Kestrel's structured codec reconstructs the betting tree from a hand's
+      *action history*; a single static `/capture` frame (or even per-seat
+      current bets) can't advance a hand. glance must watch successive frames
+      and emit the action log + pre-blind stacks + `hand_id` the codec needs.
+      (The `HandTracker` scaffolding exists and was proven offline via a replay
+      harness → real `kestreld` showed `hands:5 off_tree:0`. The missing piece
+      is feeding it a *real* multi-frame hand from the scraper.)
+- [ ] **Read a real ACR hand's progression into the Kestrel shape end-to-end.**
+      Gated on a live or multi-frame table. Use a play-money / self-hosted test
+      table for validation (see Decisions).
+- [ ] **One full live hands-off loop run** (observe → decide → act → verify,
+      repeat) — the integration acceptance gate.
+- [ ] **Per-seat bet regions (`p*_bet`) in `6max_vm.json`.** `spinz3max` already
+      has them; `6max_vm` does not. Needed for the action path on 6-max.
+
+## 2. Flows & autonomous navigation
+
+- [ ] **Capture/calibrate templates for the 23 authored acr flows.** The flows
+      (spin/MTT/SNG/cash/omaha/observe + robustness: clear-popups, reconnect,
+      maximize, buy-in, leave, logout, device-verify, rebuy, top-up, sit-out,
+      unregister, reset) are authored and package-validated, but their anchor
+      **templates are not captured yet** (authored-then-calibrate).
+- [ ] **Live ACR run of the flows** once templates exist.
+- [ ] **Merge the flow definitions to `main`.** Commit `ee01af1` ("acr: add a
+      broad set of popup-robust desktop flows") is pushed to
+      `acr-flows-kestrel-docs` but not on `main`. Decide: open a PR now, or hold
+      until the templates are captured and the flows are proven.
+
+## 3. Recognition & mappings
+
+- [ ] **#22 — ACR rank-glyph coverage.** The 6-max deck (`ranks_6max`) is now
+      complete 13/13. Confirm whether the spinz / general coverage this issue
+      tracks is also satisfied, then close #22 if done.
+- [ ] **Click-on-live-table calibration** — verify the geometry-only click
+      targets land correctly on a live (not static-frame) table.
+- [ ] _(optional polish)_ Scraper should distinguish "no table" from "table
+      present but not in the calibrated/maximized layout" and return a clearer
+      error than the generic `table not found`. (The current anchor *refusal*
+      on a non-maximized window is correct behavior, just opaque.)
+- [ ] **#55 — likely already fixed.** The small-hero-card "suit pip instead of
+      rank" bug was fixed and proven in PR #56 (`cmd_harvest` best-region-by-
+      synth-match + `rank_floor`). Verify against the issue and close #55.
+
+## 4. Control backends & platform (open issues)
+
+- [ ] **#23 — Validate control backends (Windows / macOS / Qt app) + the
+      control plane on real hardware.** (`help wanted`)
+- [ ] **#12 — Verify the X11 control backend on a real display.** (`help wanted`)
+- [ ] **#54 — Expose a WebSocket push endpoint for connectors.** Kestrel already
+      supports WS push; glance currently only serves poll-based `/state`.
+
+## 5. Hardening / security (before exposing beyond the lab)
+
+- [ ] **Add a shared-secret token to the control plane.** `/click`, `/key`,
+      `/sequence`, `/act_verify` inject input with **no authentication** today
+      (interim mitigation is firewall-scoping only). Add a token before exposing
+      the server beyond a trusted lab network.
+- [ ] **Tesseract on the serving host.** Needed for stacks/pot OCR. The lab host
+      has tesseract 5.3.4; verify/install it on whichever host actually serves
+      glance in the live loop (e.g. the Windows guest).
+- [ ] **Rotate any exposed burner credentials.**
+
+## 6. Tracking / housekeeping
+
+- [ ] **#13 — Tracking: port the research Python prototype to C++.** Largely
+      done; close out any remaining items or the tracking issue itself.
+- [ ] **Remote branch cleanup.** ~15 fully-merged branches remain on `origin`
+      (the local ones were deleted 2026-12-16). Delete them when convenient;
+      they contain no commits that aren't already in `main`.
+
+---
+
+## Decisions for the user (not engineering)
+
+- **Real-money vs. test environment for live validation.** Live SPINZ / cash is
+  real money, ScreenShield anti-automation is visible in frames, and there's
+  ToS / detection / fairness risk. Recommendation: validate the full loop on a
+  play-money or self-hosted test table before anything touches real money.
+- **New-device email verification** is required for live observe/login on the
+  ACR account used for testing.
