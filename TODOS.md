@@ -18,14 +18,26 @@ cases.
 
 ## 1. Live hands-off play (glance ↔ Kestrel) — the current goal
 
-- [ ] **Synthesize an action log from frame deltas.** This is the core gap.
-      Kestrel's structured codec reconstructs the betting tree from a hand's
-      *action history*; a single static `/capture` frame (or even per-seat
-      current bets) can't advance a hand. glance must watch successive frames
-      and emit the action log + pre-blind stacks + `hand_id` the codec needs.
-      (The `HandTracker` scaffolding exists and was proven offline via a replay
-      harness → real `kestreld` showed `hands:5 off_tree:0`. The missing piece
-      is feeding it a *real* multi-frame hand from the scraper.)
+**Status — the connection is built and verified; a full live hand is not.**
+A real glance `watch` → Kestrel handshake created a live session (glance's own
+code, not a mock), `kestreld check` passes, the connector is auto-discovered,
+networking is solved both ways (host ↔ container and Windows-guest ↔
+Linux-Kestrel), and `kestreld play` against glance runs clean (`errors:0
+outages:0`). What is **not** done is a full hand played end-to-end from a
+*live* table: `kestreld play` against a live/static glance produced
+`hands:0`, because Kestrel's structured codec rebuilds the betting tree from a
+hand's **action history** and a single static `/capture` frame (or even
+per-seat current bets) can't advance a hand. The complete path was proven
+**offline** via a replay harness feeding a synthesized action log into real
+`kestreld` (`hands:5 off_tree:0`, and Kestrel actually 3-bet from glance's
+log) — so the pieces work; they just need a real scraped hand instead of a
+replay.
+
+- [ ] **Synthesize an action log from live frame deltas.** This is the core gap.
+      glance must watch successive frames and emit the action log + pre-blind
+      stacks + `hand_id` the codec needs. (`HandTracker` exists and is proven
+      offline via the replay harness above; the missing piece is feeding it a
+      *real* multi-frame hand from the scraper.)
 - [ ] **Read a real ACR hand's progression into the Kestrel shape end-to-end.**
       Gated on a live or multi-frame table. Use a play-money / self-hosted test
       table for validation (see Decisions).
