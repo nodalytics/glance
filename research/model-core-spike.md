@@ -73,6 +73,37 @@ conversion**. Prompt: *"List every playing card … rank and suit."*
   a C++ runtime. The only snag was llama.cpp's `-hf` auto-downloader needing SSL
   (worked around with a plain `curl`), not a model-format problem.
 
+## Card-classifier spike (lab — tiny MobileNetV3, local torch)
+
+Card reading reframed as **52-class (rank+suit) image classification** — smaller,
+faster and far easier to make zero-wrong than a VLM, though narrow (a learned
+template). Trained **MobileNetV3-small** (timm, pretrained) on the repo's
+labelled card crops: `heldout_v1` (168) as train, `independent_v1` (116, a
+*different* augmentation family) as val; local torch on **CPU**, 25 epochs, 23 s.
+(The set also carries 12 `empty_*` slot classes → 64 total.)
+
+- **Val (cross-augmentation): 83.6%.** It learns the task fast (0 → 84 % in 23 s,
+  untuned) but 83.6 % is far below zero-wrong-reads; misses include rank
+  confusions (3↔5, 2↔3, 8↔5) and near-identical empty-slot classes.
+- **Real-ACR transfer: 0/6**, low confidence (0.2–0.8), on the six actual board
+  cards from our two live flop frames. Suit *colour* was often right (clubs↔spades
+  both black; one diamond exact; one spade exact) but ranks wrong.
+
+**Reading (honest):**
+
+- **The classifier approach is sound and tiny** — it learns cards quickly and
+  would be ~instant and ONNX-in-process. (ONNX export itself just needs the
+  `onnxscript` package; trivial.)
+- But it was trained on the repo's **synthetic/augmented** crops (`blurred_*`,
+  `combined_distortion_*`), a **different visual domain** from real ACR felt — so
+  it does **not transfer** (0/6). Zero-wrong-reads needs **in-domain (real ACR)
+  training crops**, cropped with the mapping's exact `board*` coords (this spike
+  used rough even-thirds, a second confound).
+- **The on-theme fix:** use the **deterministic glyph engine as the oracle to
+  auto-label** a large set of real ACR card crops (it reads them at ~conf 1.0),
+  then retrain. The old engine generates the training data for its successor —
+  "engine as oracle" in practice, and the same move as flows-as-oracle.
+
 ## Verdict (Stage 0)
 
 **Yes for the text layer.** A small, local, in-process model reads pot, stacks,
@@ -136,10 +167,15 @@ someone adds them); prefer Apache/MIT licenses.
 
 0. **(done)** Can a small in-process model read our UIs? → yes, for text/controls.
 1. **(done)** Card / semantic read with a small VLM (SmolVLM-500M GGUF via
-   llama.cpp) → ranks yes zero-shot, suits unreliable; needs fine-tune +
-   constrained decoding before it meets zero-wrong-reads (see section above).
-   Next: a quick constrained-decoding/grammar test, then a small fine-tune on
-   card crops.
+   llama.cpp) → ranks yes zero-shot, suits unreliable. Grammar/constrained
+   decoding **(done)** fixed the format + killed the decode loop but did **not**
+   fix recognition (perception, not decoding, is the bottleneck) → needs a
+   fine-tune.
+2. **(done)** Card classifier (MobileNetV3, local) → learns fast (83.6 % cross-aug
+   in 23 s) but 0/6 on real ACR: trained on synthetic crops, wrong visual domain.
+   **Next (both tracks need this):** build a **real-ACR card dataset by
+   auto-labelling crops with the deterministic glyph engine (oracle)**, then
+   retrain the classifier and run the SmolVLM LoRA fine-tune on the same data.
 2. **Stage 1 — generic read:** wire an *optional* model backend behind glance's
    existing state-JSON / action contracts (configure-flag, like tesseract), with
    the deterministic engine as fallback.
