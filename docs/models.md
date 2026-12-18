@@ -36,7 +36,10 @@ template-match + OCR core stays: it is the fast deterministic path, the fallback
 the zero-wrong-reads guarantor on money fields, and the generator of the trace
 data the model trains on. The model is introduced *alongside* it, and the engine
 *retires into* that baseline/fallback role as the model proves out — never ripped
-out. "Retire to research," not "replace."
+out. The end-state is that the classic template/OCR engine **retires into the
+`research/` folder** as the baseline/reference implementation — the way the
+Python prototype did — once the model-core is the production path. A slow
+migration, not a deletion: "retire to research," not "replace."
 
 Why this is attractive (the case for it):
 
