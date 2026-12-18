@@ -2,17 +2,24 @@
 
 _Last updated: 2026-12-16._
 
-glance is the eyes+hands (screen-scrape + control); **Kestrel** is the poker
-brain. They pair over YAML connector files. glance already **reads** a table
-(seats, board all five streets, pot, stage, hero cards) and can **act**
-(fold/call/sized raise) on calibrated mappings. What's left is mostly about
-**advancing a live hand end-to-end hands-off**, calibrating the autonomous
-navigation, and hardening before anything runs outside a trusted lab.
+glance **turns any software's GUI into a machine-usable API** (readable state +
+issuable control) that other programs can consume and drive; it is the adapter,
+not the decision-maker. **Kestrel** (the poker brain) is one such consumer — the
+first. glance already **reads** a table (seats, board all five streets, pot,
+stage, hero cards) and can **act** (fold/call/sized raise) on calibrated
+mappings. What's left is mostly about **advancing a live hand end-to-end
+hands-off**, calibrating the autonomous navigation, and hardening before
+anything runs outside a trusted lab.
 
-North star (keep in mind for every item): glance should operate *any* desktop
-app without per-app mapping. Prefer fixes that generalize (template-free
+North star (keep in mind for every item): make glance operate *any* desktop app
+**without per-app mapping**. The intended path is a small, local model at
+glance's core — the same shape as Kestrel's model core — so adding an app is
+*train once, swap the weights*, not author a new mapping (see
+[docs/models.md](docs/models.md)). Prefer fixes that generalize (template-free
 recognition, generic control primitives, verify-after-act) over ACR special
-cases.
+cases. Positioning is settled: glance is **integration substrate, not a
+computer-use agent** — a general agent (Skydive, Computer Use) is a possible
+*consumer* of glance, not a competitor (see docs/README.md).
 
 ---
 
