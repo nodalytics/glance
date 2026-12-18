@@ -18,6 +18,99 @@ plug in behind the same `Screen`/`Input` + state-JSON contracts.
 - Nothing about the model is settled up front. Token arrangement, encoders,
   decoders and architectures are all to be tried and measured.
 
+## glance's core as a small, local model (the direction, in plain terms)
+
+The direction, stated plainly: **glance's recognition/operation core becomes a
+small, local model** — an LLM/VLM-style network that reads a screen into
+structured state and locates the controls to act on — instead of per-app
+template PNGs and hand-written mappings. This mirrors how **Kestrel** works:
+Kestrel's core is a model (its poker brain); glance's core would likewise be a
+model (a UI brain). The two still pair exactly as today — glance exposes the app
+as a machine API, a consumer like Kestrel supplies the goals. glance is the
+adapter, not the decision-maker (see "The ultimate test" in
+[README.md](README.md): glance turns any GUI app into an API for *other*
+software; it does not decide).
+
+**This is additive and gradual — the current engine is not deleted.** Today's
+template-match + OCR core stays: it is the fast deterministic path, the fallback,
+the zero-wrong-reads guarantor on money fields, and the generator of the trace
+data the model trains on. The model is introduced *alongside* it, and the engine
+*retires into* that baseline/fallback role as the model proves out — never ripped
+out. The end-state is that the classic template/OCR engine **retires into the
+`research/` folder** as the baseline/reference implementation — the way the
+Python prototype did — once the model-core is the production path. A slow
+migration, not a deletion: "retire to research," not "replace."
+
+Why this is attractive (the case for it):
+
+- **Supporting a new app = retraining, not re-mapping.** Today each app needs a
+  mapping file + template PNGs a human calibrates. With a trained model,
+  broadening coverage becomes a data+training problem, not a per-app authoring
+  problem — "train once, be confident, ship the weights." This is the single
+  biggest lever against the per-app-mapping bottleneck.
+- **In-process = low latency.** The model runs *inside* glance (local weights,
+  no network round-trip), so it avoids the cloud-agent latency/cost regime (cf.
+  the Skydive comparison in the README). A small enough network, quantized and
+  in-process, can keep up with the live loop.
+- **One artifact to ship.** Weights are data (as templates are today); the lean
+  C++ runtime stays the deterministic host that grabs, runs the network, acts
+  and verifies.
+
+The honest tensions (what the research must resolve — these decide the design,
+they are not reasons to not try):
+
+- **Determinism / zero-wrong-reads.** glance's hard rule is zero wrong reads; a
+  probabilistic network can misread. For money-critical fields (pot, stack, bet)
+  keep a deterministic check or a template/OCR fallback, and lean on
+  verify-after-act so a wrong action is caught by the next grab. The model
+  *generalizes*; deterministic guards *bound the error* where it costs money.
+- **Size vs the lean ethos.** AGENTS.md holds a hard 10 MB binary ceiling (~1.8
+  MB today). A model is weights (data, not binary), but its runtime (ONNX
+  Runtime / llama.cpp / ggml / candle) plus the weights file is large relative
+  to glance now. Keep the model backend **optional** (the configure-time pattern
+  already used for tesseract and X11) so the deterministic core stays tiny and
+  the model is an additive capability.
+- **Speed, concretely.** "In-process" removes network latency, but a VLM forward
+  pass on CPU is still far slower than a ~2 ms template match. Live-loop latency
+  means a *small* model, quantization, and likely a **tiered** design (fast
+  deterministic path for calibrated regions; model for the general / unseen
+  case) rather than one model doing everything every frame.
+
+## Off-the-shelf small models to start from (survey, late 2026)
+
+Before training our own, the baseline step (see "First concrete steps") is to
+measure existing small, open-weight models on glance's own benchmark. The space
+moves fast and the notes below are from secondary sources — verify each model's
+size, license and benchmarks on its own card before relying on it.
+
+Compact VLMs / OCR (read a screen into text + regions):
+
+- **Florence-2** (Microsoft) — compact VLM for captioning, detection, grounding,
+  segmentation and OCR-with-localization; a middle ground between classic OCR
+  and large VLMs.
+- **SmolVLM2** (Hugging Face) — compact family aimed at efficient on-device
+  multimodal / document understanding.
+- **PaddleOCR-VL** (~0.9B) — open-weights document-parsing VLM.
+- **Gemma 4 E2B** — small general VLM positioned to run on phones.
+- **LFM3-VL-2B** (Liquid AI) — on-device VLM, open weights (LFM license).
+
+GUI-specific grounding (locate the clickable element / parse the UI) — closest
+to glance's "find the controls" need:
+
+- **OmniParser** (Microsoft) — screen-parsing primitives for pure-vision UI
+  understanding (icons/text → structured elements).
+- **OS-Atlas, GUI-Actor, GoClick** — element-grounding models for GUI
+  interaction (GoClick is explicitly lightweight).
+- **Qwen-UI-Agent** (2026) — GUI-agent line reporting strong ScreenSpot
+  grounding (confirm weight availability/license).
+- Current field: the **awesome-gui-agent** and **Awesome-GUI-Grounding** lists.
+
+The GUI-grounding family is the most on-point: "turn a screenshot into located,
+labelled UI elements" *is* glance's generic recognizer. A plausible near-term
+architecture is **grounding model (find elements + read text) → glance's
+existing deterministic state/action contracts**, with verify-after-act
+unchanged — i.e. the model replaces the per-app templates, not the runtime.
+
 ## Reference: Kronos (ideas to borrow)
 
 [Kronos](https://github.com/shiyu-coder/Kronos) (arXiv 2508.02739, MIT
@@ -182,9 +275,21 @@ shape of a live, on-device loop over a session that never stops growing.
 
 ## First concrete steps (when this starts)
 
-1. Record: a trace logger in glance that writes grab + state JSON + action +
-   post-action grab (the verify-after-act result) for every step.
-2. Benchmark: a fixed suite of desktop tasks with success criteria checked
-   from grabs, so every model variant is measured the same way.
-3. Baselines: today's template/glyph engine, then an off-the-shelf
-   vision-language model, before training anything of our own.
+1. **Record a trace dataset.** A trace logger in glance that writes grab + state
+   JSON + action + post-action grab (the verify-after-act result) for every step
+   — on ACR first, then other apps — so there is a labelled corpus to benchmark
+   on now and train on later (use cases 1, 2 and 5 are exactly this pipeline).
+2. **Fix a benchmark.** A suite of desktop reads/tasks with success criteria
+   checked from grabs — zero-wrong-reads enforced on money fields — so every
+   variant is measured the same way.
+3. **Baseline, in order:** (a) today's template/glyph + OCR engine; (b)
+   off-the-shelf models behind the *existing* state/action contracts — a
+   GUI-grounding model (OmniParser / OS-Atlas / GoClick) for "find the controls"
+   and a compact OCR-VLM (Florence-2 / PaddleOCR-VL) for "read the values"; only
+   then (c) consider training or fine-tuning our own.
+4. **Prove the integration shape before the model matters.** Add an optional
+   model backend (configure-time flag, like tesseract/X11) that emits the same
+   state JSON + action targets, with the deterministic engine as fallback and
+   verify-after-act unchanged — so a model can be swapped in or out without
+   consumers (Kestrel, etc.) noticing. "Swap the weights and we're good" only
+   holds if the contract around the model never moves.

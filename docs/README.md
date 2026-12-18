@@ -15,37 +15,61 @@ files and template PNGs (`packages/acr/` is the default one), installed with
 crash, a game you play to farm a bonus — is a mapping file and some template
 PNGs, not new code.
 
-## The ultimate test: any desktop app, no human
+## The ultimate test: turn any desktop app into an API, no human mapping
 
-Poker tables are the first target, not the finish line. **glance's ultimate
-test is to navigate any desktop application it comes across, understand it,
-and operate it without human assistance.** The bar is **hands-off desktop control**: once
-started, nobody touches the mouse or keyboard. Pointed at an app it has never
-seen — no mapping file, no templates, no SDK — glance should be able to:
+Poker tables are the first target, not the finish line. glance's job is to
+**turn any software's GUI into a machine-usable API** — readable state plus
+issuable control — **that other programs can consume and drive**, for apps that
+expose no SDK, event feed or API of their own. glance is the *adapter*, not the
+decision-maker: whoever is on the other end supplies the goals. For poker that
+consumer is **Kestrel** (the decision brain); for another app it would be
+another program, or even a general agent — one consumer, not the point of the
+system.
+
+**glance's ultimate test is to do this for an app it has never seen** — no
+mapping file, no templates, no SDK. The bar is **hands-off**: once started,
+nobody touches the mouse or keyboard. Pointed at an unknown app, glance should
+be able to:
 
 1. **See** it: grab the window, find its controls, text, images and state;
-2. **Understand** it: work out what the app is for, what each control does
-   and what state the app is in (a learned, platform-free model of UIs, not
-   a hand-written mapping per app);
-3. **Operate** it: pick the actions that reach a goal, inject them through
-   the same `Screen`/`Input` backends (X11, Windows, macOS), and check from
-   the next grab that each action had the intended effect, recovering when
-   it did not.
+2. **Understand** it: work out what each control does and what state the app is
+   in — a learned, platform-free model of UIs, not a hand-written mapping per
+   app;
+3. **Expose & operate** it: present the state as structured JSON and the
+   controls as callable actions on the HTTP surface, execute the actions a
+   consumer requests through the `Screen`/`Input` backends (X11, Windows,
+   macOS), and check from the next grab that each action had the intended
+   effect, recovering when it did not (verify-after-act).
 
-Getting there is open research, and we are prepared to do it ourselves:
-when off-the-shelf models do not see or reason about arbitrary UIs well
-enough (or cheaply/locally enough), **we research and train our own
-foundation models** for screen understanding and action — trained on the
-grabs, structured states and verified action traces glance itself produces
-(use cases 1, 2 and 5 below are exactly that data pipeline). Nothing about
-the model side is fixed: how screens are tokenized and arranged (pixel
-patches, UI-element tokens, OCR text tokens, interleaved state/action
-sequences), which encoders and decoders, and which architectures are all
-research questions to try and measure, not settle up front. **This is where glance should evolve to** — see
-[models.md](models.md) for the direction, borrowed ideas (Kronos) and the
-research axes. The C++ engine
-stays the fast, deterministic runtime; models plug in behind the same
-`Screen`/`Input` + state-JSON contracts.
+### How glance differs from a general computer-use agent (e.g. Skydive)
+
+General computer-use agents — OpenAI's Skydive, Anthropic Computer Use — are
+**a human's task-doer**: a large, usually cloud model that is *given a goal* and
+drives apps on a person's behalf. glance is the opposite category:
+**integration substrate that other software talks through**. It exposes an app
+as a clean, local, programmatic interface and has no goals of its own; a general
+agent is a *possible consumer* of glance, not a replacement for it. That is also
+why glance stays viable next to much larger players — its target regime
+(real-time, local, deterministic, privacy/ToS-bound, no human in the loop) is
+the one those agents' own vendors explicitly warn against using them for.
+
+### Getting there: a small, local model as the core
+
+Making this work on an unseen app, without per-app authoring, is where glance
+evolves from hand-mapped templates to **a small, local model at its core** — the
+same shape as Kestrel, whose core is also a model. A trained network turns
+"support a new app" into *retraining*, not re-mapping, and running it in-process
+(local weights, no network round-trip) keeps it fast. When off-the-shelf models
+do not see or reason about arbitrary UIs well enough — or cheaply/locally
+enough — **we research and train our own**, on the grabs, structured states and
+verified action traces glance itself produces (use cases 1, 2 and 5 below are
+exactly that data pipeline). Nothing about the model side is fixed —
+tokenization, encoders, decoders and architecture are all research questions.
+See [models.md](models.md) for the direction, the current small-model survey,
+the honest trade-offs (determinism, size, latency) and borrowed ideas (Kronos,
+state-space models). The C++ engine stays the fast, deterministic runtime; the
+model plugs in behind the same `Screen`/`Input` + state-JSON contracts, kept
+optional (like tesseract) so the lean core stays lean.
 
 Everything below is a step towards that. Mapping files and template PNGs are
 the scaffolding that gets one app working today; the template-free card
